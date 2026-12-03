@@ -565,15 +565,17 @@ exports.getPermissionsCatalog = asyncHandler(async (req, res, next) => {
 exports.createAdmin = asyncHandler(async (req, res, next) => {
     const { fullName, email, phone, password, adminPreset, permissions, permissionsExpiresAt, scopedCityIds, scopedCategoryIds } = req.body;
     const { ROLE_PRESETS } = require('../../config/permissions');
+    const normalizedPhone = phone ? String(phone).trim() : '';
+    const normalizedEmail = email && String(email).trim() ? String(email).trim() : null;
 
     // التحقق من عدم تكرار الهاتف
-    const existingPhone = await User.findOne({ where: { phone } });
+    const existingPhone = await User.findOne({ where: { phone: normalizedPhone } });
     if (existingPhone) {
         return next(new ApiError(400, 'رقم الهاتف هذا مسجل بالفعل'));
     }
 
-    if (email) {
-        const existingEmail = await User.findOne({ where: { email } });
+    if (normalizedEmail) {
+        const existingEmail = await User.findOne({ where: { email: normalizedEmail } });
         if (existingEmail) {
             return next(new ApiError(400, 'البريد الإلكتروني هذا مسجل بالفعل'));
         }
@@ -588,9 +590,9 @@ exports.createAdmin = asyncHandler(async (req, res, next) => {
     }
 
     const admin = await User.create({
-        fullName,
-        email,
-        phone,
+        fullName: fullName ? String(fullName).trim() : fullName,
+        email: normalizedEmail,
+        phone: normalizedPhone,
         password,
         role: 'admin',
         status: 'active',
@@ -637,21 +639,31 @@ exports.updateAdmin = asyncHandler(async (req, res, next) => {
         return next(new ApiError(403, 'لا يمكن لغير المدير العام تعديل حساب المدير العام'));
     }
 
-    if (phone && phone !== admin.phone) {
-        const existingPhone = await User.findOne({ where: { phone } });
+    const normalizedPhone = phone !== undefined ? String(phone).trim() : admin.phone;
+    const normalizedEmail = email !== undefined
+        ? (email && String(email).trim() ? String(email).trim() : null)
+        : admin.email;
+
+    if (normalizedPhone && normalizedPhone !== admin.phone) {
+        const existingPhone = await User.findOne({ where: { phone: normalizedPhone } });
         if (existingPhone) {
             return next(new ApiError(400, 'رقم الهاتف هذا مسجل بالفعل لمستخدم آخر'));
         }
     }
 
-    if (email && email !== admin.email) {
-        const existingEmail = await User.findOne({ where: { email } });
+    if (normalizedEmail && normalizedEmail !== admin.email) {
+        const existingEmail = await User.findOne({ where: { email: normalizedEmail } });
         if (existingEmail) {
             return next(new ApiError(400, 'البريد الإلكتروني هذا مسجل بالفعل لمستخدم آخر'));
         }
     }
 
-    const updateData = { fullName, email, phone, status };
+    const updateData = {
+        fullName: fullName !== undefined ? String(fullName).trim() : admin.fullName,
+        email: normalizedEmail,
+        phone: normalizedPhone,
+        status
+    };
     if (adminPreset !== undefined) updateData.adminPreset = adminPreset;
     if (Array.isArray(permissions)) updateData.permissions = permissions;
     if (permissionsExpiresAt !== undefined) {

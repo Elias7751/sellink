@@ -38,8 +38,9 @@ exports.register = asyncHandler(async (req, res, next) => {
     }
 
     // إذا تم إدخال بريد إلكتروني، نتحقق من عدم تكراره
-    if (email) {
-        const existingEmail = await User.findOne({ where: { email } });
+    const normalizedEmail = email && String(email).trim() ? String(email).trim() : null;
+    if (normalizedEmail) {
+        const existingEmail = await User.findOne({ where: { email: normalizedEmail } });
         if (existingEmail) {
             return next(new ApiError(400, 'البريد الإلكتروني هذا مسجل بالفعل'));
         }
@@ -49,7 +50,7 @@ exports.register = asyncHandler(async (req, res, next) => {
     const user = await User.create({
         fullName,
         phone,
-        email,
+        email: normalizedEmail,
         password,
         role: safeRole,
         city,

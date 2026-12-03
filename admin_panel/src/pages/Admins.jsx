@@ -114,6 +114,7 @@ const Admins = () => {
   const [permsOnlyMode, setPermsOnlyMode] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  const [modalError, setModalError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [formData, setFormData] = useState({
@@ -226,6 +227,7 @@ const Admins = () => {
   const handleOpenAddModal = useCallback(() => {
     setEditingAdmin(null);
     setPermsOnlyMode(false);
+    setModalError('');
     const defaultPreset = 'store_moderator';
     const defaultPerms = presets[defaultPreset]?.permissions || ['dashboard.view'];
     setFormData({
@@ -246,6 +248,7 @@ const Admins = () => {
   const handleOpenEditModal = useCallback((admin, onlyPerms = false) => {
     setEditingAdmin(admin);
     setPermsOnlyMode(onlyPerms);
+    setModalError('');
     const parsedPerms = parsePerms(admin.permissions);
     const currentPerms = !parsedPerms ? ['*'] : parsedPerms;
     setFormData({
@@ -343,27 +346,39 @@ const Admins = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setModalError('');
     try {
       setSaving(true);
       if (editingAdmin && permsOnlyMode) {
         await api.patch(`/admin/admins/${editingAdmin.id}/permissions`, {
           adminPreset: formData.adminPreset,
-          permissions: formData.permissions
+          permissions: formData.permissions,
+          permissionsExpiresAt: formData.permissionsExpiresAt || null
         });
         showFeedback('success', 'تم تحديث مصفوفة الصلاحيات بنجاح.');
-      } else if (editingAdmin) {
-        const payload = { ...formData };
-        if (!payload.password) delete payload.password;
-        await api.put(`/admin/admins/${editingAdmin.id}`, payload);
-        showFeedback('success', 'تم تحديث بيانات وصلاحيات المشرف بنجاح.');
       } else {
-        await api.post('/admin/admins', formData);
-        showFeedback('success', 'تم إنشاء المشرف وتعيين صلاحياته بنجاح.');
+        const payload = {
+          ...formData,
+          fullName: formData.fullName.trim(),
+          phone: formData.phone.trim(),
+          email: formData.email.trim() || null,
+          permissionsExpiresAt: formData.permissionsExpiresAt || null
+        };
+        if (editingAdmin) {
+          if (!payload.password) delete payload.password;
+          await api.put(`/admin/admins/${editingAdmin.id}`, payload);
+          showFeedback('success', 'تم تحديث بيانات وصلاحيات المشرف بنجاح.');
+        } else {
+          await api.post('/admin/admins', payload);
+          showFeedback('success', 'تم إنشاء المشرف وتعيين صلاحياته بنجاح.');
+        }
       }
       setShowModal(false);
-      fetchData();
+      await fetchData();
     } catch (error) {
-      showFeedback('error', error.response?.data?.message || 'حدث خطأ أثناء حفظ البيانات.');
+      const msg = error.response?.data?.message || 'حدث خطأ أثناء حفظ البيانات.';
+      setModalError(msg);
+      showFeedback('error', msg);
     } finally {
       setSaving(false);
     }
@@ -570,16 +585,18 @@ const Admins = () => {
                     <input
                       type="text"
                       className="input-field"
+                      placeholder="77xxxxxxx (7-15 رقماً)"
                       required
                       value={formData.phone}
                       onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                     />
                   </div>
                   <div className="input-group" style={{ margin: 0 }}>
-                    <label>البريد الإلكتروني</label>
+                    <label>البريد الإلكتروني (اختياري)</label>
                     <input
                       type="email"
                       className="input-field"
+                      placeholder="admin@example.com"
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     />
@@ -589,6 +606,8 @@ const Admins = () => {
                     <input
                       type="password"
                       className="input-field"
+                      minLength={editingAdmin ? undefined : 6}
+                      placeholder={editingAdmin ? 'اتركه فارغاً للإبقاء على الحالية' : '6 أحرف على الأقل'}
                       required={!editingAdmin}
                       value={formData.password}
                       onChange={(e) => setFormData({ ...formData, password: e.target.value })}
@@ -803,6 +822,26 @@ const Admins = () => {
                   })}
                 </div>
               </div>
+
+              {modalError && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '11px 14px',
+                    borderRadius: '10px',
+                    marginBottom: '14px',
+                    background: 'var(--danger-soft)',
+                    color: 'var(--danger)',
+                    fontWeight: 600,
+                    fontSize: '13.5px'
+                  }}
+                >
+                  <AlertCircle size={18} style={{ flexShrink: 0 }} />
+                  <span>{modalError}</span>
+                </div>
+              )}
 
               <div style={{ display: 'flex', gap: '12px' }}>
                 <button type="submit" disabled={saving} className="btn btn-primary" style={{ flex: 1 }}>
