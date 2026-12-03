@@ -220,7 +220,7 @@ exports.urlAndHostShield = (req, res, next) => {
         });
     }
 
-    // التحقق من ترويسة Host عند ضبط ALLOWED_HOSTS في بيئة الإنتاج
+    // التحقق من ترويسة Host عند ضبط ALLOWED_HOSTS في بيئة الإنتاج (مع استثناء فحص صحة Docker المحلي)
     const allowedHostsRaw = process.env.ALLOWED_HOSTS;
     if (allowedHostsRaw && allowedHostsRaw.trim().length > 0) {
         const allowedHosts = allowedHostsRaw
@@ -228,7 +228,8 @@ exports.urlAndHostShield = (req, res, next) => {
             .map((h) => h.trim().toLowerCase())
             .filter(Boolean);
         const reqHost = String(req.headers.host || '').split(':')[0].toLowerCase();
-        if (reqHost && !allowedHosts.includes(reqHost)) {
+        const isLocalHealthcheck = req.path === '/health' && (reqHost === '127.0.0.1' || reqHost === 'localhost');
+        if (!isLocalHealthcheck && reqHost && !allowedHosts.includes(reqHost)) {
             logSecurityEvent(req, 'Host Header Tampering', `ترويسة Host غير مصرح بها: ${reqHost}`);
             return res.status(403).json({
                 success: false,
