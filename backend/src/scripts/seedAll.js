@@ -2,6 +2,7 @@ const dotenv = require('dotenv');
 dotenv.config();
 
 const sequelize = require('../config/database');
+require('../routes'); // تحميل كافة النماذج لضمان مزامنة جميع الجداول
 const User = require('../modules/users/user.model');
 const Store = require('../modules/stores/store.model');
 const SubscriptionPlan = require('../modules/subscriptions/plan.model');
