@@ -5,17 +5,22 @@ services:
       dockerfile: Dockerfile
     container_name: sellink_api
     restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PORT:-5000}
       HOST: ${HOST:-0.0.0.0}
-      DB_HOST: ${DB_HOST:-host.docker.internal}
+      DB_HOST: ${DB_HOST:-mysql}
       DB_PORT: ${DB_PORT:-3306}
       DB_NAME: ${DB_NAME:-yemeni_market}
-      DB_USER: ${DB_USER:-root}
-      DB_PASS: ${DB_PASS:-}
+      DB_USER: ${DB_USER:-sellink_user}
+      DB_PASS: ${DB_PASS:?يرجى تعيين DB_PASS}
       DATABASE_URL: ${DATABASE_URL:-}
-      REDIS_URL: ${REDIS_URL:-redis://host.docker.internal:6379}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
       JWT_SECRET: ${JWT_SECRET:?يرجى تعيين JWT_SECRET في متغيرات البيئة}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-30d}
       TRUST_PROXY: ${TRUST_PROXY:-true}
@@ -37,24 +42,19 @@ services:
       SUPPORT_WHATSAPP_NUMBER: ${SUPPORT_WHATSAPP_NUMBER:-777777777}
     ports:
       - "${API_PORT:-5000}:5000"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     security_opt:
       - no-new-privileges:true
     networks:
       - sellink_net
 
-  # خدمات اختيارية في حال لم يكن لديك حاويات MySQL / Redis مسبقاً:
-  # للتشغيل معها: docker compose --profile with-db up -d --build
   mysql:
     image: mysql:8.0
     container_name: sellink_mysql
-    profiles: ["with-db"]
     restart: unless-stopped
     environment:
       MYSQL_DATABASE: ${DB_NAME:-yemeni_market}
       MYSQL_USER: ${DB_USER:-sellink_user}
-      MYSQL_PASSWORD: ${DB_PASS:?يرجى تحديد DB_PASS}
+      MYSQL_PASSWORD: ${DB_PASS:?يرجى تعيين DB_PASS}
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-${DB_PASS}}
     volumes:
       - sellink_mysql_data:/var/lib/mysql
@@ -63,14 +63,14 @@ services:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 15
+      start_period: 25s
     networks:
       - sellink_net
 
   redis:
     image: redis:7-alpine
     container_name: sellink_redis
-    profiles: ["with-db"]
     restart: unless-stopped
     command: redis-server --appendonly yes
     volumes:
