@@ -1,0 +1,87 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sellink_api
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${PORT:-5000}
+      HOST: ${HOST:-0.0.0.0}
+      DB_HOST: ${DB_HOST:-host.docker.internal}
+      DB_PORT: ${DB_PORT:-3306}
+      DB_NAME: ${DB_NAME:-yemeni_market}
+      DB_USER: ${DB_USER:-root}
+      DB_PASS: ${DB_PASS:-}
+      DATABASE_URL: ${DATABASE_URL:-}
+      REDIS_URL: ${REDIS_URL:-redis://host.docker.internal:6379}
+      JWT_SECRET: ${JWT_SECRET:?يرجى تعيين JWT_SECRET في متغيرات البيئة}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-30d}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      ALLOWED_REDIRECT_HOSTS: ${ALLOWED_REDIRECT_HOSTS:-}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      WHATSAPP_CLOUD_TOKEN: ${WHATSAPP_CLOUD_TOKEN:-}
+      WHATSAPP_PHONE_ID: ${WHATSAPP_PHONE_ID:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-sellink_whatsapp_verify}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-Sellink <noreply@sellink.com>}
+      SUPPORT_WHATSAPP_NUMBER: ${SUPPORT_WHATSAPP_NUMBER:-777777777}
+    ports:
+      - "${API_PORT:-5000}:5000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - sellink_net
+
+  # خدمات اختيارية في حال لم يكن لديك حاويات MySQL / Redis مسبقاً:
+  # للتشغيل معها: docker compose --profile with-db up -d --build
+  mysql:
+    image: mysql:8.0
+    container_name: sellink_mysql
+    profiles: ["with-db"]
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-yemeni_market}
+      MYSQL_USER: ${DB_USER:-sellink_user}
+      MYSQL_PASSWORD: ${DB_PASS:?يرجى تحديد DB_PASS}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-${DB_PASS}}
+    volumes:
+      - sellink_mysql_data:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -u root -p$$MYSQL_ROOT_PASSWORD || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - sellink_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: sellink_redis
+    profiles: ["with-db"]
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - sellink_redis_data:/data
+    networks:
+      - sellink_net
+
+volumes:
+  sellink_mysql_data:
+  sellink_redis_data:
+
+networks:
+  sellink_net:
+    driver: bridge
