@@ -45,10 +45,16 @@ const compressImageFile = (file, maxSize = 512, quality = 0.84) => {
                 canvas.height = height;
                 const ctx = canvas.getContext('2d');
                 ctx.drawImage(img, 0, 0, width, height);
-                const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                let mimeType = 'image/webp';
+                let dataUrl = canvas.toDataURL(mimeType, quality);
+                if (!dataUrl.startsWith('data:image/webp')) {
+                    mimeType = 'image/jpeg';
+                    dataUrl = canvas.toDataURL(mimeType, quality);
+                }
+                const ext = mimeType === 'image/webp' ? 'webp' : 'jpg';
                 canvas.toBlob(
-                    (blob) => resolve({ dataUrl, blob }),
-                    'image/jpeg',
+                    (blob) => resolve({ dataUrl, blob, ext }),
+                    mimeType,
                     quality
                 );
             };
@@ -128,14 +134,14 @@ const Categories = () => {
         setModalError('');
         setUploadingImage(true);
         try {
-            const { dataUrl, blob } = await compressImageFile(file);
+            const { dataUrl, blob, ext } = await compressImageFile(file);
             let finalUrl = dataUrl;
 
-            // محاولة الرفع إلى Cloudinary عبر السيرفر إن كان مفعّلاً، وإلا اعتماد الصورة المضغوطة مباشرة
+            // محاولة الرفع إلى Cloudinary عبر السيرفر إن كان مفعّلاً، وإلا اعتماد الصورة المضغوطة (WebP) مباشرة
             if (blob) {
                 try {
                     const uploadBody = new FormData();
-                    uploadBody.append('image', blob, 'category.jpg');
+                    uploadBody.append('image', blob, `category.${ext || 'webp'}`);
                     uploadBody.append('folder', 'categories');
                     const uploadRes = await api.post('/upload/single', uploadBody, {
                         headers: { 'Content-Type': 'multipart/form-data' }
