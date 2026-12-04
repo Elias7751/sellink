@@ -1,6 +1,8 @@
 const express = require('express');
+const path = require('path');
 const cors = require('cors');
 const helmet = require('helmet');
+const compression = require('compression');
 const morgan = require('morgan');
 const rateLimit = require('express-rate-limit');
 const dotenv = require('dotenv');
@@ -17,10 +19,11 @@ app.set('trust proxy', process.env.TRUST_PROXY === 'true' ? 1 : false);
 
 // Security Headers عبر Helmet
 app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      imgSrc: ["'self'", 'data:', 'https:'],
+      imgSrc: ["'self'", 'data:', 'https:', 'http:'],
       scriptSrc: ["'self'"],
       objectSrc: ["'none'"],
       frameAncestors: ["'none'"]
@@ -29,6 +32,12 @@ app.use(helmet({
   referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   frameguard: { action: 'deny' }
 }));
+
+// ضغط جميع استجابات API (Gzip/Deflate) لتقليل استهلاك البيانات وتسريع التطبيقات
+app.use(compression({ threshold: 1024 }));
+
+// تقديم الملفات المرفوعة محلياً عند استخدام التخزين المحلي كبديل لـ Cloudinary
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads'), { maxAge: '30d' }));
 
 // إعداد CORS المقيّد بالنطاقات المصرح بها
 const allowedOrigins = (process.env.CORS_ORIGINS || '')

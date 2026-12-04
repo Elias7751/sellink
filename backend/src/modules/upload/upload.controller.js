@@ -12,10 +12,12 @@ exports.uploadSingle = asyncHandler(async (req, res, next) => {
     }
 
     const folder = req.body.folder || 'general';
-    const result = await uploadBufferToCloudinary(req.file.buffer, folder);
+    const result = await uploadBufferToCloudinary(req.file.buffer, folder, {
+        mimetype: req.file.mimetype
+    });
 
     res.status(200).json(
-        new ApiResponse(200, result, 'تم رفع الصورة وضغطها بنجاح')
+        new ApiResponse(200, result, 'تم رفع الصورة وضغطها بصيغة WebP بنجاح')
     );
 });
 
@@ -29,7 +31,9 @@ exports.uploadMultiple = asyncHandler(async (req, res, next) => {
 
     const folder = req.body.folder || 'products';
     const uploadPromises = req.files.map((file) =>
-        uploadBufferToCloudinary(file.buffer, folder)
+        uploadBufferToCloudinary(file.buffer, folder, {
+            mimetype: file.mimetype
+        })
     );
 
     const results = await Promise.all(uploadPromises);

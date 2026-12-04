@@ -337,11 +337,16 @@ exports.createLead = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/orders/my
 // @access  Private (Customer)
 exports.getMyOrders = asyncHandler(async (req, res, next) => {
-    const { page, limit } = req.query;
+    const { page, limit, status } = req.query;
+    const whereClause = { userId: req.user.id };
+    if (status && status !== 'all') {
+        whereClause.status = status;
+    }
+
     if (page || limit) {
-        const { limit: qLimit, offset } = getPagination(page, limit || 15);
+        const { limit: qLimit, offset } = getPagination(page, limit || 12);
         const data = await Order.findAndCountAll({
-            where: { userId: req.user.id },
+            where: whereClause,
             order: [['created_at', 'DESC']],
             limit: qLimit,
             offset,
@@ -355,7 +360,7 @@ exports.getMyOrders = asyncHandler(async (req, res, next) => {
     }
 
     const orders = await Order.findAll({
-        where: { userId: req.user.id },
+        where: whereClause,
         order: [['created_at', 'DESC']],
         limit: 50,
         include: [
@@ -557,9 +562,17 @@ exports.getStoreOrders = asyncHandler(async (req, res, next) => {
         whereClause.driverId = req.user.id;
     }
 
-    const { page, limit } = req.query;
+    const { Op } = require('sequelize');
+    const { page, limit, status, search } = req.query;
+    if (status && status !== 'all') {
+        whereClause.status = status;
+    }
+    if (search && String(search).trim()) {
+        whereClause.orderNumber = { [Op.like]: `%${String(search).trim()}%` };
+    }
+
     if (page || limit) {
-        const { limit: qLimit, offset } = getPagination(page, limit || 20);
+        const { limit: qLimit, offset } = getPagination(page, limit || 15);
         const data = await Order.findAndCountAll({
             where: whereClause,
             order: [['created_at', 'DESC']],

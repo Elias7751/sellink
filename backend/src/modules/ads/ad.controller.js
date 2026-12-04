@@ -4,6 +4,7 @@ const ApiError = require('../../utils/ApiError');
 const ApiResponse = require('../../utils/ApiResponse');
 const asyncHandler = require('../../utils/asyncHandler');
 const { getPagination, getPagingData } = require('../../utils/pagination');
+const { clearCache } = require('../../middleware/cache');
 const { Op } = require('sequelize');
 
 // @desc    طلب إعلان جديد
@@ -40,6 +41,7 @@ exports.createAd = asyncHandler(async (req, res, next) => {
         cost
     });
 
+    await clearCache('cache:/api/v1/ads*');
     res.status(201).json(new ApiResponse(201, ad, 'تم تقديم طلب الإعلان بنجاح وهو قيد المراجعة'));
 });
 
@@ -124,6 +126,7 @@ exports.approveAd = asyncHandler(async (req, res, next) => {
     }
 
     await ad.update({ status });
+    await clearCache('cache:/api/v1/ads*');
 
     res.status(200).json(new ApiResponse(200, ad, `تم تحديث حالة الإعلان إلى ${status}`));
 });

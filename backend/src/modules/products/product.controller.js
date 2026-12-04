@@ -299,7 +299,7 @@ exports.deleteProduct = asyncHandler(async (req, res, next) => {
     res.status(200).json(new ApiResponse(200, null, 'تم حذف المنتج بنجاح'));
 });
 
-// @desc    جلب منتجات المتجر الخاص بالتاجر المسجل
+// @desc    جلب منتجات المتجر الخاص بالتاجر المسجل (مع ترقيم وبحث اختياري)
 // @route   GET /api/v1/products/store/my
 // @access  Private (Store Owner)
 exports.getMyStoreProducts = asyncHandler(async (req, res, next) => {
@@ -308,8 +308,37 @@ exports.getMyStoreProducts = asyncHandler(async (req, res, next) => {
         return next(new ApiError(404, 'لم يتم العثور على متجر مرتبط بحسابك'));
     }
 
+    const { Op } = require('sequelize');
+    const { page, limit, search, stockFilter } = req.query;
+    const whereClause = { storeId: store.id };
+
+    if (search && String(search).trim()) {
+        whereClause.name = { [Op.like]: `%${String(search).trim()}%` };
+    }
+    if (stockFilter === 'low') {
+        whereClause.stock = { [Op.gt]: 0, [Op.lte]: 5 };
+    } else if (stockFilter === 'out') {
+        whereClause.stock = { [Op.lte]: 0 };
+    }
+
+    if (page || limit) {
+        const { limit: qLimit, offset } = getPagination(page, limit || 15);
+        const data = await Product.findAndCountAll({
+            where: whereClause,
+            order: [['created_at', 'DESC']],
+            limit: qLimit,
+            offset,
+            distinct: true,
+            include: [
+                { model: Category, as: 'category', attributes: ['nameAr', 'nameEn'] },
+                { model: ProductVariant, as: 'variants' }
+            ]
+        });
+        return res.status(200).json(new ApiResponse(200, getPagingData(data, page, qLimit), 'تم جلب منتجات متجرك بنجاح'));
+    }
+
     const products = await Product.findAll({
-        where: { storeId: store.id },
+        where: whereClause,
         order: [['created_at', 'DESC']],
         include: [
             { model: Category, as: 'category', attributes: ['nameAr', 'nameEn'] },

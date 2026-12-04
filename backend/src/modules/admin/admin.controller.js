@@ -822,6 +822,7 @@ exports.createAdminAd = asyncHandler(async (req, res, next) => {
         status: 'active'
     });
 
+    await clearCache('cache:/api/v1/ads*');
     res.status(201).json(new ApiResponse(201, ad, 'تم إنشاء الإعلان بنجاح'));
 });
 
@@ -838,6 +839,7 @@ exports.updateAdminAd = asyncHandler(async (req, res, next) => {
     }
 
     await ad.update(req.body);
+    await clearCache('cache:/api/v1/ads*');
     res.status(200).json(new ApiResponse(200, ad, 'تم تحديث الإعلان بنجاح'));
 });
 
@@ -854,6 +856,7 @@ exports.deleteAdminAd = asyncHandler(async (req, res, next) => {
     }
 
     await ad.destroy();
+    await clearCache('cache:/api/v1/ads*');
     res.status(200).json(new ApiResponse(200, null, 'تم حذف الإعلان بنجاح'));
 });
 

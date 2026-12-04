@@ -5,6 +5,7 @@ const ApiError = require('../../utils/ApiError');
 const ApiResponse = require('../../utils/ApiResponse');
 const asyncHandler = require('../../utils/asyncHandler');
 const { getPagination, getPagingData } = require('../../utils/pagination');
+const { clearCache } = require('../../middleware/cache');
 const { Op } = require('sequelize');
 
 // ==========================================
@@ -40,6 +41,7 @@ exports.createOffer = asyncHandler(async (req, res, next) => {
         await offer.setProducts(productIds);
     }
 
+    await clearCache('cache:/api/v1/offers*');
     res.status(201).json(new ApiResponse(201, offer, 'تم إنشاء العرض بنجاح'));
 });
 
@@ -146,6 +148,7 @@ exports.updateOffer = asyncHandler(async (req, res, next) => {
         await offer.setProducts(productIds);
     }
 
+    await clearCache('cache:/api/v1/offers*');
     res.status(200).json(new ApiResponse(200, offer, 'تم تحديث العرض بنجاح'));
 });
 
@@ -164,5 +167,6 @@ exports.deleteOffer = asyncHandler(async (req, res, next) => {
     }
 
     await offer.destroy();
+    await clearCache('cache:/api/v1/offers*');
     res.status(200).json(new ApiResponse(200, null, 'تم حذف العرض بنجاح'));
 });

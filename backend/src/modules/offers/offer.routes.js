@@ -7,6 +7,7 @@ const {
     deleteOffer
 } = require('./offer.controller');
 const { protect } = require('../../middleware/auth');
+const { cacheMiddleware } = require('../../middleware/cache');
 const validate = require('../../middleware/validate');
 const { validateCoupon } = require('../coupons/coupon.controller');
 const { validateCoupon: validateCouponSchema } = require('../coupons/coupon.validation');
@@ -20,7 +21,7 @@ router.post('/coupons/validate', validate(validateCouponSchema), validateCoupon)
 router.get('/my-offers', protect, getMyOffers);
 
 router.route('/')
-    .get(getActiveOffers)
+    .get(cacheMiddleware(120), getActiveOffers)
     .post(protect, createOffer);
 
 router.route('/:id')

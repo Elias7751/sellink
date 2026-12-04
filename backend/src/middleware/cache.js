@@ -20,12 +20,12 @@ const cacheMiddleware = (duration = 3600) => {
 
             if (cachedData) {
                 // If found, return the cached data immediately
-                console.log(`[Redis] Cache hit for: ${key}`);
+                res.setHeader('X-Cache', 'HIT');
                 return res.status(200).json(JSON.parse(cachedData));
             }
 
-            // If not found, we need to intercept the response
-            console.log(`[Redis] Cache miss for: ${key}`);
+            // If not found, intercept the response and cache it
+            res.setHeader('X-Cache', 'MISS');
 
             // Store the original res.json function
             const originalJson = res.json;

@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, CheckCircle, XCircle, Image as ImageIcon, ExternalLink } from 'lucide-react';
+import { Plus, Trash2, CheckCircle, XCircle, Upload } from 'lucide-react';
 import api from '../api/axios';
+import { compressAndUploadWebp } from '../utils/imageUpload';
 
 const Banners = () => {
     const [ads, setAds] = useState([]);
     const [stores, setStores] = useState([]);
     const [loading, setLoading] = useState(true);
     const [showAddModal, setShowAddModal] = useState(false);
+    const [uploadingBanner, setUploadingBanner] = useState(false);
     const [formData, setFormData] = useState({
         title: '',
         image: '',
@@ -69,6 +71,21 @@ const Banners = () => {
             } catch (error) {
                 console.error('Error deleting ad:', error);
             }
+        }
+    };
+
+    const handleBannerFileChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        setUploadingBanner(true);
+        try {
+            const uploadedUrl = await compressAndUploadWebp(file, 'ads', 1200);
+            setFormData((prev) => ({ ...prev, image: uploadedUrl }));
+        } catch (err) {
+            alert(err.message || 'تعذر رفع صورة الإعلان');
+        } finally {
+            setUploadingBanner(false);
+            e.target.value = '';
         }
     };
 
@@ -235,11 +252,25 @@ const Banners = () => {
                             </div>
 
                             <div className="input-group" style={{ marginBottom: '16px' }}>
-                                <label className="input-label">رابط الصورة (URL)</label>
+                                <label className="input-label">صورة الإعلان (رفع مباشر WebP أو رابط URL)</label>
+                                <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
+                                    <label className="btn btn-outline" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                                        <Upload size={16} />
+                                        {uploadingBanner ? 'جاري الرفع...' : 'رفع صورة وضغطها'}
+                                        <input
+                                            type="file"
+                                            accept="image/*"
+                                            style={{ display: 'none' }}
+                                            disabled={uploadingBanner}
+                                            onChange={handleBannerFileChange}
+                                        />
+                                    </label>
+                                </div>
                                 <input
                                     type="text"
                                     className="input-field"
                                     required
+                                    placeholder="https://..."
                                     value={formData.image}
                                     onChange={(e) => setFormData({ ...formData, image: e.target.value })}
                                 />

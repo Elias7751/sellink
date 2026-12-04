@@ -3,6 +3,7 @@ const Area = require('./area.model');
 const ApiError = require('../../utils/ApiError');
 const ApiResponse = require('../../utils/ApiResponse');
 const asyncHandler = require('../../utils/asyncHandler');
+const { clearCache } = require('../../middleware/cache');
 
 // @desc    جلب كل المدن
 // @route   GET /api/v1/cities
@@ -22,6 +23,7 @@ exports.createCity = asyncHandler(async (req, res, next) => {
     const { nameAr, nameEn } = req.body;
 
     const city = await City.create({ nameAr, nameEn });
+    await clearCache('cache:/api/v1/cities*');
     res.status(201).json(new ApiResponse(201, city, 'تم إنشاء المدينة بنجاح'));
 });
 
@@ -44,5 +46,6 @@ exports.createArea = asyncHandler(async (req, res, next) => {
         deliveryFee: deliveryFee || 0.00
     });
 
+    await clearCache('cache:/api/v1/cities*');
     res.status(201).json(new ApiResponse(201, area, 'تم إضافة المنطقة بنجاح'));
 });
