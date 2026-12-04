@@ -183,22 +183,7 @@ app.get('/api/v1/seed-all', async (req, res) => {
       }
     }
 
-    // 3. Seed Categories
-    const categories = [
-      { nameAr: 'إلكترونيات', nameEn: 'Electronics', slug: 'electronics', icon: 'devices' },
-      { nameAr: 'ملابس وأزياء', nameEn: 'Fashion', slug: 'fashion', icon: 'checkroom' },
-      { nameAr: 'سوبرماركت', nameEn: 'Supermarket', slug: 'supermarket', icon: 'shopping_basket' },
-      { nameAr: 'مطاعم ومأكولات', nameEn: 'Restaurants', slug: 'restaurants', icon: 'restaurant' }
-    ];
-
-    for (const cat of categories) {
-      const existingCat = await Category.findOne({ where: { nameEn: cat.nameEn } });
-      if (!existingCat) {
-        await Category.create(cat);
-      } else {
-        await existingCat.update(cat);
-      }
-    }
+    // 3. Categories are managed exclusively via Admin Panel (skip hardcoded category seeding)
 
     // 4. Seed Cities & Areas
     const citiesData = [

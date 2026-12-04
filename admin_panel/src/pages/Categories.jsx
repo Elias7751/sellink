@@ -78,7 +78,16 @@ const Categories = () => {
     const fetchCategories = useCallback(async () => {
         try {
             setLoading(true);
-            const response = await api.get('/categories/admin');
+            let response;
+            try {
+                response = await api.get('/categories/admin');
+            } catch (adminErr) {
+                if (adminErr.response?.status === 404) {
+                    response = await api.get('/categories');
+                } else {
+                    throw adminErr;
+                }
+            }
             setCategories(response.data?.data || []);
         } catch (error) {
             console.error('Error fetching categories:', error);

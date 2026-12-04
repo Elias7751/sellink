@@ -7,6 +7,8 @@ const User = require('../modules/users/user.model');
 const Store = require('../modules/stores/store.model');
 const SubscriptionPlan = require('../modules/subscriptions/plan.model');
 const Category = require('../modules/categories/category.model');
+const Product = require('../modules/products/product.model');
+const Ad = require('../modules/ads/ad.model');
 const City = require('../modules/cities/city.model');
 const Area = require('../modules/cities/area.model');
 const Offer = require('../modules/offers/offer.model');
@@ -89,24 +91,26 @@ const seedAll = async () => {
     }
     console.log('Subscription plans seeded successfully.');
 
-    // 3. Seed Categories
-    console.log('Seeding categories...');
-    const categories = [
-      { nameAr: 'إلكترونيات', nameEn: 'Electronics', slug: 'electronics', icon: 'devices' },
-      { nameAr: 'ملابس وأزياء', nameEn: 'Fashion', slug: 'fashion', icon: 'checkroom' },
-      { nameAr: 'سوبرماركت', nameEn: 'Supermarket', slug: 'supermarket', icon: 'shopping_basket' },
-      { nameAr: 'مطاعم ومأكولات', nameEn: 'Restaurants', slug: 'restaurants', icon: 'restaurant' }
-    ];
-
-    for (const cat of categories) {
-      const existingCat = await Category.findOne({ where: { nameEn: cat.nameEn } });
-      if (!existingCat) {
-        await Category.create(cat);
+    // 3. Cleanup legacy hardcoded default categories if unused (Admin manages categories directly)
+    console.log('Checking legacy default categories...');
+    const legacySlugs = ['electronics', 'fashion', 'supermarket', 'restaurants'];
+    for (const slug of legacySlugs) {
+      const legacyCat = await Category.findOne({ where: { slug } });
+      if (!legacyCat) continue;
+      const [storesCount, productsCount, subCount] = await Promise.all([
+        Store.count({ where: { categoryId: legacyCat.id } }),
+        Product.count({ where: { categoryId: legacyCat.id } }),
+        Category.count({ where: { parentId: legacyCat.id } })
+      ]);
+      if (storesCount === 0 && productsCount === 0 && subCount === 0) {
+        await Ad.update({ categoryId: null }, { where: { categoryId: legacyCat.id } });
+        await legacyCat.destroy();
+        console.log(`Removed legacy unlinked category: ${slug}`);
       } else {
-        await existingCat.update(cat);
+        console.log(`Skipped category "${slug}" (linked to existing stores/products).`);
       }
     }
-    console.log('Categories seeded successfully.');
+    console.log('Categories cleanup check complete (managed by Admin Panel).');
 
     // 4. Seed Cities & Areas
     console.log('Seeding cities and areas...');

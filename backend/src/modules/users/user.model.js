@@ -104,7 +104,7 @@ const User = sequelize.define('User', {
         }
     },
     avatar: {
-        type: DataTypes.STRING,
+        type: DataTypes.TEXT('long'),
         allowNull: true
     },
     city: {

@@ -25,11 +25,11 @@ const Store = sequelize.define('Store', {
         unique: true
     },
     logo: {
-        type: DataTypes.STRING,
+        type: DataTypes.TEXT('long'),
         allowNull: true
     },
     cover: {
-        type: DataTypes.STRING,
+        type: DataTypes.TEXT('long'),
         allowNull: true
     },
     description: {
