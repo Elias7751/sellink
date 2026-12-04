@@ -14,6 +14,7 @@ const Area = require('../modules/cities/area.model');
 const Offer = require('../modules/offers/offer.model');
 const Coupon = require('../modules/coupons/coupon.model');
 const Order = require('../modules/orders/order.model');
+const PaymentMethod = require('../modules/payments/paymentMethod.model');
 
 const seedAll = async () => {
   try {
@@ -153,6 +154,30 @@ const seedAll = async () => {
       }
     }
     console.log('Cities and areas seeded successfully.');
+
+    // 5. Seed initial payment methods only if payment_methods table is completely empty
+    const existingMethodsCount = await PaymentMethod.count();
+    if (existingMethodsCount === 0) {
+      await PaymentMethod.bulkCreate([
+        {
+          nameAr: 'الدفع عند الاستلام',
+          nameEn: 'Cash on Delivery',
+          type: 'cash_on_delivery',
+          instructions: 'ادفع نقداً عند استلام الطلب من المندوب',
+          isActive: true,
+          sortOrder: 0
+        },
+        {
+          nameAr: 'الكريمي',
+          nameEn: 'Kuraimi Bank',
+          type: 'wallet',
+          instructions: 'يرجى إرفاق رقم الحوالة أو المرجع بعد التحويل',
+          isActive: true,
+          sortOrder: 1
+        }
+      ]);
+      console.log('Initial payment methods seeded (editable via Admin Panel).');
+    }
 
     console.log('All default data seeded successfully!');
   } catch (error) {

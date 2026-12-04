@@ -19,6 +19,7 @@ const Logs = lazy(() => import('./pages/Logs'));
 const Admins = lazy(() => import('./pages/Admins'));
 const Settings = lazy(() => import('./pages/Settings'));
 const LegalSettings = lazy(() => import('./pages/LegalSettings'));
+const PaymentMethods = lazy(() => import('./pages/PaymentMethods'));
 const FeaturedStores = lazy(() => import('./pages/FeaturedStores'));
 const Banners = lazy(() => import('./pages/Banners'));
 const Categories = lazy(() => import('./pages/Categories'));
@@ -211,6 +212,7 @@ function App() {
               <Route path="/logs" element={<PermissionGuard perm="logs.view" hasPermission={hasPermission}><Logs /></PermissionGuard>} />
               <Route path="/admins" element={<PermissionGuard perm="admins.manage" hasPermission={hasPermission}><Admins /></PermissionGuard>} />
               <Route path="/settings" element={<PermissionGuard perm="settings.manage" hasPermission={hasPermission}><Settings /></PermissionGuard>} />
+              <Route path="/payment-methods" element={<PermissionGuard perm="settings.manage" hasPermission={hasPermission}><PaymentMethods /></PermissionGuard>} />
               <Route path="/legal-settings" element={<PermissionGuard perm="settings.legal" hasPermission={hasPermission}><LegalSettings /></PermissionGuard>} />
               <Route path="/tickets" element={<PermissionGuard perm="support.tickets" hasPermission={hasPermission}><Tickets /></PermissionGuard>} />
               <Route path="/reviews" element={<PermissionGuard perm="reviews.moderate" hasPermission={hasPermission}><Reviews /></PermissionGuard>} />

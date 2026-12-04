@@ -18,6 +18,7 @@ const subscriptionRoutes = require('./modules/subscriptions/subscription.routes'
 const couponRoutes = require('./modules/coupons/coupon.routes');
 const uploadRoutes = require('./modules/upload/upload.routes');
 const whatsappRoutes = require('./modules/whatsapp/whatsapp.routes');
+const paymentMethodRoutes = require('./modules/payments/paymentMethod.routes');
 
 const router = express.Router();
 
@@ -41,5 +42,6 @@ router.use('/subscriptions', subscriptionRoutes);
 router.use('/coupons', couponRoutes);
 router.use('/upload', uploadRoutes);
 router.use('/whatsapp', whatsappRoutes);
+router.use('/payment-methods', paymentMethodRoutes);
 
 module.exports = router;

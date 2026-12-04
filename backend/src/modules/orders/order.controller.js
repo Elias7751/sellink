@@ -107,7 +107,10 @@ exports.createOrder = asyncHandler(async (req, res, next) => {
 
         // التحقق من التواريخ
         const now = new Date();
-        if (now < new Date(coupon.startDate) || now > new Date(coupon.endDate)) {
+        if (
+            (coupon.startDate && now < new Date(coupon.startDate)) ||
+            (coupon.endDate && now > new Date(coupon.endDate))
+        ) {
             return next(new ApiError(400, 'الكوبون غير صالح في الوقت الحالي'));
         }
 
@@ -117,8 +120,9 @@ exports.createOrder = asyncHandler(async (req, res, next) => {
         }
 
         // التحقق من الحد الأدنى لقيمة الطلب
-        if (parseFloat(cart.subTotal) < parseFloat(coupon.minOrderAmount)) {
-            return next(new ApiError(400, `الحد الأدنى لاستخدام الكوبون هو ${coupon.minOrderAmount} ريال`));
+        const minOrderForCoupon = parseFloat(coupon.minOrderAmount || 0);
+        if (parseFloat(cart.subTotal) < minOrderForCoupon) {
+            return next(new ApiError(400, `الحد الأدنى لاستخدام الكوبون هو ${minOrderForCoupon} ريال`));
         }
 
         // حساب الخصم

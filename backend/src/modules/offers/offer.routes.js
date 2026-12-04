@@ -7,8 +7,14 @@ const {
     deleteOffer
 } = require('./offer.controller');
 const { protect } = require('../../middleware/auth');
+const validate = require('../../middleware/validate');
+const { validateCoupon } = require('../coupons/coupon.controller');
+const { validateCoupon: validateCouponSchema } = require('../coupons/coupon.validation');
 
 const router = express.Router();
+
+// مسار متوافق للتحقق من الكوبون عبر /offers/coupons/validate
+router.post('/coupons/validate', validate(validateCouponSchema), validateCoupon);
 
 // مسارات العروض
 router.get('/my-offers', protect, getMyOffers);

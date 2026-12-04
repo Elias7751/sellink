@@ -235,13 +235,14 @@ exports.deleteStoreCoupon = asyncHandler(async (req, res, next) => {
 exports.validateCoupon = asyncHandler(async (req, res, next) => {
     const { code, storeId, orderAmount } = req.body;
 
-    if (!code || !orderAmount) {
+    const numericOrderAmount = Number(orderAmount);
+    if (!code || !Number.isFinite(numericOrderAmount) || numericOrderAmount <= 0) {
         return next(new ApiError(400, 'يرجى توفير رمز الكوبون وقيمة الطلب'));
     }
 
     const coupon = await Coupon.findOne({
         where: {
-            code: code.toUpperCase().trim(),
+            code: String(code).toUpperCase().trim(),
             isActive: true
         }
     });
@@ -252,10 +253,10 @@ exports.validateCoupon = asyncHandler(async (req, res, next) => {
 
     // التحقق من تاريخ الصلاحية
     const now = new Date();
-    if (coupon.startDate && now < coupon.startDate) {
+    if (coupon.startDate && now < new Date(coupon.startDate)) {
         return next(new ApiError(400, 'الكوبون لم يبدأ بعد'));
     }
-    if (coupon.endDate && now > coupon.endDate) {
+    if (coupon.endDate && now > new Date(coupon.endDate)) {
         return next(new ApiError(400, 'الكوبون منتهي الصلاحية'));
     }
 
@@ -265,12 +266,13 @@ exports.validateCoupon = asyncHandler(async (req, res, next) => {
     }
 
     // التحقق من الحد الأدنى للطلب
-    if (orderAmount < coupon.minOrderAmount) {
-        return next(new ApiError(400, `يجب أن تكون قيمة الطلب ${coupon.minOrderAmount} على الأقل لاستخدام الكوبون`));
+    const minAmount = Number(coupon.minOrderAmount || 0);
+    if (numericOrderAmount < minAmount) {
+        return next(new ApiError(400, `يجب أن تكون قيمة الطلب ${minAmount} على الأقل لاستخدام الكوبون`));
     }
 
     // التحقق من ارتباط الكوبون بمتجر معين
-    if (coupon.storeId && coupon.storeId !== storeId) {
+    if (coupon.storeId && (!storeId || String(coupon.storeId) !== String(storeId))) {
         return next(new ApiError(400, 'هذا الكوبون غير صالح لهذا المتجر'));
     }
 
@@ -279,15 +281,15 @@ exports.validateCoupon = asyncHandler(async (req, res, next) => {
     if (coupon.discountType === 'fixed') {
         discountAmount = parseFloat(coupon.discountValue);
     } else if (coupon.discountType === 'percentage') {
-        discountAmount = (orderAmount * parseFloat(coupon.discountValue)) / 100;
-        if (coupon.maxDiscountAmount && discountAmount > coupon.maxDiscountAmount) {
+        discountAmount = (numericOrderAmount * parseFloat(coupon.discountValue)) / 100;
+        if (coupon.maxDiscountAmount && discountAmount > parseFloat(coupon.maxDiscountAmount)) {
             discountAmount = parseFloat(coupon.maxDiscountAmount);
         }
     }
 
     // التأكد من أن الخصم لا يتجاوز قيمة الطلب
-    if (discountAmount > orderAmount) {
-        discountAmount = orderAmount;
+    if (discountAmount > numericOrderAmount) {
+        discountAmount = numericOrderAmount;
     }
 
     res.status(200).json(new ApiResponse(200, {

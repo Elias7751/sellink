@@ -24,7 +24,8 @@ import {
     Sun,
     Moon,
     X,
-    Search
+    Search,
+    Wallet
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 
@@ -306,10 +307,16 @@ const Sidebar = ({ onLogout, theme, toggleTheme, isOpen, onClose, onOpenQuickSea
                         </NavLink>
                     )}
                     {can('settings.manage') && (
-                        <NavLink to="/settings" className={linkClass}>
-                            <Settings size={18} />
-                            <span>إعدادات النظام</span>
-                        </NavLink>
+                        <>
+                            <NavLink to="/payment-methods" className={linkClass}>
+                                <Wallet size={18} />
+                                <span>طرق الدفع والمحافظ</span>
+                            </NavLink>
+                            <NavLink to="/settings" className={linkClass}>
+                                <Settings size={18} />
+                                <span>إعدادات النظام</span>
+                            </NavLink>
+                        </>
                     )}
                     {can('settings.legal') && (
                         <NavLink to="/legal-settings" className={linkClass}>
