@@ -11,6 +11,7 @@ const ApiError = require('../../utils/ApiError');
 const ApiResponse = require('../../utils/ApiResponse');
 const asyncHandler = require('../../utils/asyncHandler');
 const { getPagination, getPagingData } = require('../../utils/pagination');
+const { dispatchOrderRealtime } = require('../../services/realtime.service');
 
 // @desc    إنشاء طلب جديد من السلة
 // @route   POST /api/v1/orders
@@ -273,17 +274,28 @@ exports.createOrder = asyncHandler(async (req, res, next) => {
     // تحديث حالة الطلب إلى pending_whatsapp
     await order.update({ status: 'pending' }); // يمكن إضافة حالة pending_whatsapp لاحقاً
 
-    // إرسال إشعار لصاحب المتجر
-    const Notification = require('../notifications/notification.model');
+    // إرسال إشعار فوري + بث حي لصاحب المتجر والإدارة
     const receiptNotice = (order.paymentStatus === 'pending_verification')
         ? ' (مرفق إيصال تحويل للمراجعة)'
         : '';
-    await Notification.create({
-        userId: store.ownerId,
+    await dispatchOrderRealtime({
+        recipientUserId: store.ownerId,
+        storeId: store.id,
+        notifyAdmins: true,
+        event: 'order:created',
+        eventPayload: {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            storeId: store.id,
+            totalAmount: order.totalAmount,
+            paymentStatus: order.paymentStatus,
+            status: order.status
+        },
         title: 'طلب جديد',
         message: `لقد تلقيت طلباً جديداً برقم #${order.orderNumber} بقيمة ${order.totalAmount} ريال${receiptNotice}`,
         type: 'order',
-        link: `/orders/${order.id}`
+        link: `/orders/${order.id}`,
+        pushData: { orderId: order.id, orderNumber: order.orderNumber }
     });
 
     res.status(201).json(new ApiResponse(201, { order, whatsappLink }, 'تم إنشاء الطلب بنجاح'));
@@ -356,14 +368,24 @@ exports.createLead = asyncHandler(async (req, res, next) => {
         totalPrice
     });
 
-    // إرسال إشعار للتاجر
-    const Notification = require('../notifications/notification.model');
-    await Notification.create({
-        userId: store.ownerId,
+    // إرسال إشعار فوري + بث حي للتاجر والإدارة
+    await dispatchOrderRealtime({
+        recipientUserId: store.ownerId,
+        storeId: store.id,
+        notifyAdmins: true,
+        event: 'order:created',
+        eventPayload: {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            storeId: store.id,
+            totalAmount: order.totalAmount,
+            status: order.status
+        },
         title: 'طلب تواصل جديد',
         message: `هناك عميل مهتم بالمنتج ${product.name} (رقم الطلب #${order.orderNumber})`,
         type: 'order',
-        link: `/orders/${order.id}`
+        link: `/orders/${order.id}`,
+        pushData: { orderId: order.id, orderNumber: order.orderNumber }
     });
 
     res.status(201).json(new ApiResponse(201, { order }, 'تم تسجيل طلب التواصل بنجاح'));
@@ -522,8 +544,7 @@ exports.updateOrderStatus = asyncHandler(async (req, res, next) => {
         }
     }
 
-    // إرسال إشعار للعميل بتحديث حالة الطلب
-    const Notification = require('../notifications/notification.model');
+    // إرسال إشعار فوري + بث حي للعميل بتحديث حالة الطلب
     let statusTextAr = '';
     switch (status) {
         case 'preparing':
@@ -542,12 +563,22 @@ exports.updateOrderStatus = asyncHandler(async (req, res, next) => {
             statusTextAr = status;
     }
 
-    await Notification.create({
-        userId: order.userId,
+    await dispatchOrderRealtime({
+        recipientUserId: order.userId,
+        storeId: order.storeId,
+        notifyAdmins: true,
+        event: 'order:status_updated',
+        eventPayload: {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            status,
+            statusLabel: statusTextAr
+        },
         title: 'تحديث حالة الطلب',
         message: `طلبك رقم #${order.orderNumber} أصبح الآن: ${statusTextAr}`,
         type: 'order',
-        link: `/orders/${order.id}`
+        link: `/orders/${order.id}`,
+        pushData: { orderId: order.id, status }
     });
 
     res.status(200).json(new ApiResponse(200, order, 'تم تحديث حالة الطلب بنجاح'));
@@ -664,6 +695,22 @@ exports.assignOrderDriver = asyncHandler(async (req, res, next) => {
         estimatedMinutes: estimatedMinutes ? parseInt(estimatedMinutes, 10) : null
     });
 
+    await dispatchOrderRealtime({
+        recipientUserId: driver.id,
+        storeId: order.storeId,
+        event: 'order:assigned',
+        eventPayload: {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            driverId: driver.id
+        },
+        title: 'تم إسناد طلب جديد لك',
+        message: `أُسند إليك توصيل الطلب رقم #${order.orderNumber}`,
+        type: 'order',
+        link: `/orders/${order.id}`,
+        pushData: { orderId: order.id }
+    });
+
     res.status(200).json(new ApiResponse(200, order, `تم إسناد الطلب للمندوب ${driver.fullName} بنجاح`));
 });
 
@@ -713,13 +760,21 @@ exports.submitPaymentReceipt = asyncHandler(async (req, res, next) => {
     });
 
     if (order.store && order.store.ownerId) {
-        const Notification = require('../notifications/notification.model');
-        await Notification.create({
-            userId: order.store.ownerId,
+        await dispatchOrderRealtime({
+            recipientUserId: order.store.ownerId,
+            storeId: order.storeId,
+            notifyAdmins: true,
+            event: 'order:payment_updated',
+            eventPayload: {
+                orderId: order.id,
+                orderNumber: order.orderNumber,
+                paymentStatus: 'pending_verification'
+            },
             title: 'إيصال دفع جديد للمراجعة',
             message: `أرفق العميل إيصال تحويل للطلب رقم #${order.orderNumber}`,
             type: 'order',
-            link: `/orders/${order.id}`
+            link: `/orders/${order.id}`,
+            pushData: { orderId: order.id, paymentStatus: 'pending_verification' }
         });
     }
 
@@ -765,12 +820,22 @@ exports.verifyOrderPayment = asyncHandler(async (req, res, next) => {
         message = `يرجى إعادة التحقق من إيصال الطلب رقم #${order.orderNumber}${cleanNote ? `: ${cleanNote}` : ''}`;
     }
 
-    await Notification.create({
-        userId: order.userId,
+    await dispatchOrderRealtime({
+        recipientUserId: order.userId,
+        storeId: order.storeId,
+        notifyAdmins: true,
+        event: 'order:payment_updated',
+        eventPayload: {
+            orderId: order.id,
+            orderNumber: order.orderNumber,
+            paymentStatus,
+            paymentNote: cleanNote
+        },
         title,
         message,
         type: 'order',
-        link: `/orders/${order.id}`
+        link: `/orders/${order.id}`,
+        pushData: { orderId: order.id, paymentStatus }
     });
 
     res.status(200).json(

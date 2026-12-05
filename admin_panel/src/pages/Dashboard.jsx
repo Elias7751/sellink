@@ -14,6 +14,7 @@ import {
 } from 'recharts';
 import api from '../api/axios';
 import { resolveMediaUrl } from '../utils/imageUpload';
+import { getAdminSocket } from '../utils/realtime';
 
 const StatCard = ({ title, value, icon: Icon, color, subtitle }) => (
     <div className="glass-card" style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
@@ -60,6 +61,19 @@ const Dashboard = () => {
 
     useEffect(() => {
         fetchStats();
+        const socket = getAdminSocket();
+        if (!socket) return undefined;
+
+        const onRefresh = () => fetchStats();
+        socket.on('order:created', onRefresh);
+        socket.on('order:status_updated', onRefresh);
+        socket.on('order:payment_updated', onRefresh);
+
+        return () => {
+            socket.off('order:created', onRefresh);
+            socket.off('order:status_updated', onRefresh);
+            socket.off('order:payment_updated', onRefresh);
+        };
     }, []);
 
     const fetchStats = async () => {

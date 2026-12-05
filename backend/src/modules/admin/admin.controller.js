@@ -1656,6 +1656,8 @@ exports.getSystemHealth = asyncHandler(async (req, res, next) => {
     }
 
     const mem = process.memoryUsage();
+    const { isFcmEnabled } = require('../../services/fcm.service');
+    const { getConnectedCount } = require('../../services/realtime.service');
     res.status(200).json(new ApiResponse(200, {
         status: dbStatus === 'connected' ? 'healthy' : 'degraded',
         environment: process.env.NODE_ENV || 'development',
@@ -1674,6 +1676,10 @@ exports.getSystemHealth = asyncHandler(async (req, res, next) => {
         },
         storage: {
             mode: isCloudinaryConfigured() ? 'cloudinary_webp' : 'local_disk'
+        },
+        realtime: {
+            socketConnections: getConnectedCount(),
+            fcmConfigured: isFcmEnabled()
         }
     }, 'تم فحص حالة النظام بنجاح'));
 });

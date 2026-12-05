@@ -1,7 +1,9 @@
+const http = require('http');
 const app = require('./app');
 const sequelize = require('./config/database');
 const { DataTypes } = require('sequelize');
 const mysql = require('mysql2/promise');
+const { initRealtime } = require('./services/realtime.service');
 
 // إضافة أعمدة إيصالات الدفع لجدول الطلبات بأمان في حال غيابها دون المساس بالبيانات
 async function ensureOrderPaymentColumns() {
@@ -85,7 +87,9 @@ async function startServer() {
 
         await ensureOrderPaymentColumns();
 
-        server = app.listen(PORT, HOST, () => {
+        server = http.createServer(app);
+        initRealtime(server);
+        server.listen(PORT, HOST, () => {
             console.log(`🚀 الخادم يعمل على ${HOST}:${PORT} في وضع ${process.env.NODE_ENV || 'development'}`);
         });
     } catch (err) {

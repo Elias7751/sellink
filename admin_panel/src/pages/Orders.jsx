@@ -5,6 +5,7 @@ import api from '../api/axios';
 import Pagination from '../components/Pagination';
 import ConfirmModal from '../components/ConfirmModal';
 import { resolveMediaUrl } from '../utils/imageUpload';
+import { getAdminSocket } from '../utils/realtime';
 
 const PAYMENT_STATUS_META = {
   unpaid: { label: 'غير مدفوع / استلام', className: 'badge' },
@@ -100,6 +101,22 @@ const Orders = () => {
 
   useEffect(() => {
     fetchOrders(currentPage);
+  }, [currentPage, fetchOrders]);
+
+  useEffect(() => {
+    const socket = getAdminSocket();
+    if (!socket) return undefined;
+
+    const onRealtimeOrder = () => fetchOrders(currentPage);
+    socket.on('order:created', onRealtimeOrder);
+    socket.on('order:status_updated', onRealtimeOrder);
+    socket.on('order:payment_updated', onRealtimeOrder);
+
+    return () => {
+      socket.off('order:created', onRealtimeOrder);
+      socket.off('order:status_updated', onRealtimeOrder);
+      socket.off('order:payment_updated', onRealtimeOrder);
+    };
   }, [currentPage, fetchOrders]);
 
   const handlePageChange = (newPage) => {

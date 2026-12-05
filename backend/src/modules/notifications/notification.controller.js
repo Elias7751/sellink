@@ -3,6 +3,8 @@ const ApiError = require('../../utils/ApiError');
 const ApiResponse = require('../../utils/ApiResponse');
 const asyncHandler = require('../../utils/asyncHandler');
 const { getPagination, getPagingData } = require('../../utils/pagination');
+const { emitToUser } = require('../../services/realtime.service');
+const { sendFcmToUser, sendFcmToUsers } = require('../../services/fcm.service');
 
 // @desc    جلب إشعارات المستخدم
 // @route   GET /api/v1/notifications
@@ -108,6 +110,12 @@ exports.sendNotification = asyncHandler(async (req, res, next) => {
             type: type || 'system',
             link: link || null
         });
+        emitToUser(userId, 'notification:new', notification.toJSON ? notification.toJSON() : notification);
+        sendFcmToUser(userId, {
+            title,
+            body: message,
+            data: { type: type || 'system', link: link || '' }
+        }).catch(() => {});
         return res.status(201).json(new ApiResponse(201, notification, 'تم إرسال الإشعار بنجاح'));
     }
 
@@ -142,6 +150,16 @@ exports.sendNotification = asyncHandler(async (req, res, next) => {
     }));
 
     await Notification.bulkCreate(payloads);
+
+    const recipientIds = recipients.map((u) => u.id);
+    for (const uid of recipientIds) {
+        emitToUser(uid, 'notification:new', { title, message, type: type || 'system', link: link || null });
+    }
+    sendFcmToUsers(recipientIds, {
+        title,
+        body: message,
+        data: { type: type || 'system', link: link || '' }
+    }).catch(() => {});
 
     res.status(201).json(
         new ApiResponse(201, { sentCount: payloads.length }, `تم إرسال الإشعار إلى ${payloads.length} مستخدم بنجاح`)

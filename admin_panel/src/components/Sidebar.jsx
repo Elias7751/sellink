@@ -28,11 +28,13 @@ import {
     Wallet
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
+import { getAdminSocket, disconnectAdminSocket } from '../utils/realtime';
 
 const Sidebar = ({ onLogout, theme, toggleTheme, isOpen, onClose, onOpenQuickSearch, hasPermission = () => true }) => {
     const [showLogoutDialog, setShowLogoutDialog] = useState(false);
     const [alerts, setAlerts] = useState({ totalAlerts: 0, items: [] });
     const [alertsOpen, setAlertsOpen] = useState(false);
+    const [liveToast, setLiveToast] = useState(null);
     const navigate = useNavigate();
 
     const fetchAlerts = useCallback(async () => {
@@ -47,6 +49,37 @@ const Sidebar = ({ onLogout, theme, toggleTheme, isOpen, onClose, onOpenQuickSea
 
     useEffect(() => {
         fetchAlerts();
+        const socket = getAdminSocket();
+        if (!socket) return undefined;
+
+        let toastTimer;
+        const pushLiveToast = (title, route) => {
+            setLiveToast({ title, route });
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => setLiveToast(null), 6000);
+            fetchAlerts();
+        };
+
+        const onNewOrder = (payload) => {
+            pushLiveToast(`طلب جديد #${payload?.orderNumber || ''}`, '/orders');
+        };
+        const onPaymentUpdate = (payload) => {
+            pushLiveToast(`تحديث إيصال دفع #${payload?.orderNumber || ''}`, '/orders?paymentStatus=pending_verification');
+        };
+        const onNotification = (payload) => {
+            pushLiveToast(payload?.title || 'تنبيه جديد', '/orders');
+        };
+
+        socket.on('order:created', onNewOrder);
+        socket.on('order:payment_updated', onPaymentUpdate);
+        socket.on('notification:new', onNotification);
+
+        return () => {
+            clearTimeout(toastTimer);
+            socket.off('order:created', onNewOrder);
+            socket.off('order:payment_updated', onPaymentUpdate);
+            socket.off('notification:new', onNotification);
+        };
     }, [fetchAlerts]);
 
     const linkClass = ({ isActive }) => (isActive ? 'nav-link active' : 'nav-link');
@@ -362,10 +395,38 @@ const Sidebar = ({ onLogout, theme, toggleTheme, isOpen, onClose, onOpenQuickSea
                 variant="danger"
                 onConfirm={() => {
                     setShowLogoutDialog(false);
+                    disconnectAdminSocket();
                     onLogout();
                 }}
                 onCancel={() => setShowLogoutDialog(false)}
             />
+            {liveToast && (
+                <button
+                    type="button"
+                    onClick={() => {
+                        const target = liveToast.route || '/orders';
+                        setLiveToast(null);
+                        navigate(target);
+                    }}
+                    style={{
+                        position: 'fixed',
+                        bottom: '20px',
+                        left: '20px',
+                        zIndex: 1200,
+                        background: '#059669',
+                        color: '#fff',
+                        border: 'none',
+                        borderRadius: '12px',
+                        padding: '12px 18px',
+                        fontWeight: 700,
+                        fontSize: '13.5px',
+                        boxShadow: '0 10px 30px rgba(5, 150, 105, 0.35)',
+                        cursor: 'pointer'
+                    }}
+                >
+                    🔔 {liveToast.title}
+                </button>
+            )}
         </>
     );
 };

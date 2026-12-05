@@ -416,10 +416,14 @@ const Settings = () => {
 
                 <div style={{ padding: '12px', borderRadius: '10px', background: 'var(--surface-alt)', border: '1px solid var(--border-color)' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                    <HardDrive size={14} color="#059669" /> تخزين الصور
+                    <HardDrive size={14} color="#059669" /> التخزين والإشعارات الحية
                   </div>
-                  <div style={{ fontWeight: 700, fontSize: '13.5px' }}>
-                    {systemHealth.storage?.mode === 'cloudinary_webp' ? 'Cloudinary WebP السحابي' : 'تخزين محلي (/uploads)'}
+                  <div style={{ fontWeight: 700, fontSize: '13px' }}>
+                    {systemHealth.storage?.mode === 'cloudinary_webp' ? 'Cloudinary WebP' : 'تخزين محلي'}
+                    {systemHealth.realtime ? ` • ${systemHealth.realtime.socketConnections} متصل حي` : ''}
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: systemHealth.realtime?.fcmConfigured ? '#059669' : '#d97706' }}>
+                    {systemHealth.realtime?.fcmConfigured ? 'FCM Push مفعّل ✓' : 'FCM بانتظار مفتاح Firebase'}
                   </div>
                 </div>
               </div>
