@@ -1,9 +1,26 @@
 const express = require('express');
 const { addToCart, getCart, clearCart } = require('./cart.controller');
-const { createOrder, getMyOrders, updateOrderStatus, getWhatsAppLink, getStoreOrders, getOrderById, createLead, assignOrderDriver } = require('./order.controller');
+const {
+    createOrder,
+    getMyOrders,
+    updateOrderStatus,
+    getWhatsAppLink,
+    getStoreOrders,
+    getOrderById,
+    createLead,
+    assignOrderDriver,
+    submitPaymentReceipt,
+    verifyOrderPayment
+} = require('./order.controller');
 const { protect } = require('../../middleware/auth');
 const validate = require('../../middleware/validate');
-const { addToCart: addToCartSchema, createOrder: createOrderSchema, updateOrderStatus: updateStatusSchema } = require('./order.validation');
+const {
+    addToCart: addToCartSchema,
+    createOrder: createOrderSchema,
+    updateOrderStatus: updateStatusSchema,
+    updatePaymentReceipt: updatePaymentReceiptSchema,
+    verifyPayment: verifyPaymentSchema
+} = require('./order.validation');
 
 const router = express.Router();
 
@@ -34,6 +51,8 @@ router.route('/orders/:id')
 
 router.route('/orders/:id/status')
     .put(protect, validate(updateStatusSchema), updateOrderStatus);
+router.put('/orders/:id/payment-receipt', protect, validate(updatePaymentReceiptSchema), submitPaymentReceipt);
+router.put('/orders/:id/verify-payment', protect, validate(verifyPaymentSchema), verifyOrderPayment);
 router.put('/orders/:id/assign-driver', protect, assignOrderDriver);
 
 module.exports = router;

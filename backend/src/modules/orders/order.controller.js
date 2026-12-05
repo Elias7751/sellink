@@ -16,7 +16,16 @@ const { getPagination, getPagingData } = require('../../utils/pagination');
 // @route   POST /api/v1/orders
 // @access  Private (Customer)
 exports.createOrder = asyncHandler(async (req, res, next) => {
-    const { deliveryAddress, paymentMethod, notes, couponCode } = req.body;
+    const {
+        deliveryAddress,
+        paymentMethod,
+        paymentMethodId,
+        paymentMethodName,
+        paymentReceiptUrl,
+        paymentReference,
+        notes,
+        couponCode
+    } = req.body;
     const userId = req.user.id;
 
     // جلب السلة
@@ -186,6 +195,25 @@ exports.createOrder = asyncHandler(async (req, res, next) => {
             await coupon.increment('usedCount', { transaction: t });
         }
 
+        // حل اسم وسيلة الدفع وحالة الإيصال المبدئية
+        let resolvedMethodName = paymentMethodName ? String(paymentMethodName).trim() : null;
+        if (paymentMethodId) {
+            try {
+                const PaymentMethod = require('../payments/paymentMethod.model');
+                const pm = await PaymentMethod.findByPk(paymentMethodId);
+                if (pm && pm.nameAr) {
+                    resolvedMethodName = pm.nameAr;
+                }
+            } catch (_) {}
+        }
+
+        const cleanReceiptUrl = paymentReceiptUrl ? String(paymentReceiptUrl).trim() : null;
+        const cleanReference = paymentReference ? String(paymentReference).trim() : null;
+        const hasTransferProof = Boolean(cleanReceiptUrl || cleanReference);
+        const initialPaymentStatus = chosenPayment === 'whatsapp_transfer' && hasTransferProof
+            ? 'pending_verification'
+            : 'unpaid';
+
         // إنشاء الطلب
         order = await Order.create({
             orderNumber,
@@ -196,7 +224,12 @@ exports.createOrder = asyncHandler(async (req, res, next) => {
             discount,
             totalAmount,
             deliveryAddress,
-            paymentMethod: paymentMethod || 'cash_on_delivery',
+            paymentMethod: chosenPayment,
+            paymentMethodId: paymentMethodId || null,
+            paymentMethodName: resolvedMethodName,
+            paymentStatus: initialPaymentStatus,
+            paymentReceiptUrl: cleanReceiptUrl,
+            paymentReference: cleanReference,
             notes
         }, { transaction: t });
 
@@ -242,10 +275,13 @@ exports.createOrder = asyncHandler(async (req, res, next) => {
 
     // إرسال إشعار لصاحب المتجر
     const Notification = require('../notifications/notification.model');
+    const receiptNotice = (order.paymentStatus === 'pending_verification')
+        ? ' (مرفق إيصال تحويل للمراجعة)'
+        : '';
     await Notification.create({
         userId: store.ownerId,
         title: 'طلب جديد',
-        message: `لقد تلقيت طلباً جديداً برقم #${order.orderNumber} بقيمة ${order.totalAmount} ريال`,
+        message: `لقد تلقيت طلباً جديداً برقم #${order.orderNumber} بقيمة ${order.totalAmount} ريال${receiptNotice}`,
         type: 'order',
         link: `/orders/${order.id}`
     });
@@ -629,4 +665,121 @@ exports.assignOrderDriver = asyncHandler(async (req, res, next) => {
     });
 
     res.status(200).json(new ApiResponse(200, order, `تم إسناد الطلب للمندوب ${driver.fullName} بنجاح`));
+});
+
+// @desc    إرفاق أو تحديث إيصال الدفع للطلب من قِبل العميل
+// @route   PUT /api/v1/orders/:id/payment-receipt
+// @access  Private (Customer)
+exports.submitPaymentReceipt = asyncHandler(async (req, res, next) => {
+    const { id } = req.params;
+    const { paymentMethodId, paymentMethodName, paymentReceiptUrl, paymentReference } = req.body;
+
+    const order = await Order.findByPk(id, {
+        include: [{ model: Store, as: 'store' }]
+    });
+    if (!order) {
+        return next(new ApiError(404, 'الطلب غير موجود'));
+    }
+    if (order.userId !== req.user.id && req.user.role !== 'admin') {
+        return next(new ApiError(403, 'غير مصرح لك بتعديل إيصال هذا الطلب'));
+    }
+
+    let resolvedMethodName = paymentMethodName ? String(paymentMethodName).trim() : order.paymentMethodName;
+    if (paymentMethodId) {
+        try {
+            const PaymentMethod = require('../payments/paymentMethod.model');
+            const pm = await PaymentMethod.findByPk(paymentMethodId);
+            if (pm && pm.nameAr) {
+                resolvedMethodName = pm.nameAr;
+            }
+        } catch (_) {}
+    }
+
+    const cleanReceiptUrl = paymentReceiptUrl !== undefined
+        ? (String(paymentReceiptUrl || '').trim() || order.paymentReceiptUrl)
+        : order.paymentReceiptUrl;
+    const cleanReference = paymentReference !== undefined
+        ? (String(paymentReference || '').trim() || order.paymentReference)
+        : order.paymentReference;
+
+    await order.update({
+        paymentMethod: 'whatsapp_transfer',
+        paymentMethodId: paymentMethodId || order.paymentMethodId,
+        paymentMethodName: resolvedMethodName,
+        paymentReceiptUrl: cleanReceiptUrl,
+        paymentReference: cleanReference,
+        paymentStatus: 'pending_verification',
+        paymentNote: null
+    });
+
+    if (order.store && order.store.ownerId) {
+        const Notification = require('../notifications/notification.model');
+        await Notification.create({
+            userId: order.store.ownerId,
+            title: 'إيصال دفع جديد للمراجعة',
+            message: `أرفق العميل إيصال تحويل للطلب رقم #${order.orderNumber}`,
+            type: 'order',
+            link: `/orders/${order.id}`
+        });
+    }
+
+    res.status(200).json(new ApiResponse(200, order, 'تم إرفاق إيصال الدفع وهو بانتظار التأكيد'));
+});
+
+// @desc    تأكيد أو رفض إيصال الدفع للطلب (التاجر أو المدير)
+// @route   PUT /api/v1/orders/:id/verify-payment  &  PUT /api/v1/admin/orders/:id/verify-payment
+// @access  Private (Store Owner / Admin)
+exports.verifyOrderPayment = asyncHandler(async (req, res, next) => {
+    const { id } = req.params;
+    const { paymentStatus, paymentNote } = req.body;
+
+    const order = await Order.findByPk(id, {
+        include: [{ model: Store, as: 'store' }]
+    });
+    if (!order) {
+        return next(new ApiError(404, 'الطلب غير موجود'));
+    }
+
+    const isOwner = order.store && order.store.ownerId === req.user.id;
+    if (!isOwner && req.user.role !== 'admin') {
+        return next(new ApiError(403, 'غير مصرح لك بمراجعة الدفع لهذا الطلب'));
+    }
+
+    const cleanNote = paymentNote !== undefined && paymentNote !== null
+        ? String(paymentNote).trim()
+        : null;
+
+    await order.update({
+        paymentStatus,
+        paymentNote: cleanNote
+    });
+
+    const Notification = require('../notifications/notification.model');
+    let title = 'تحديث حالة الدفع';
+    let message = `تم تحديث حالة الدفع لطلبك رقم #${order.orderNumber}`;
+    if (paymentStatus === 'verified') {
+        title = 'تم تأكيد استلام الدفع';
+        message = `تم التحقق وتأكيد استلام الحوالة للطلب رقم #${order.orderNumber}`;
+    } else if (paymentStatus === 'rejected') {
+        title = 'تعذر قبول إيصال الدفع';
+        message = `يرجى إعادة التحقق من إيصال الطلب رقم #${order.orderNumber}${cleanNote ? `: ${cleanNote}` : ''}`;
+    }
+
+    await Notification.create({
+        userId: order.userId,
+        title,
+        message,
+        type: 'order',
+        link: `/orders/${order.id}`
+    });
+
+    res.status(200).json(
+        new ApiResponse(
+            200,
+            order,
+            paymentStatus === 'verified'
+                ? 'تم تأكيد استلام الدفع بنجاح'
+                : (paymentStatus === 'rejected' ? 'تم رفض الإيصال وإشعار العميل' : 'تم تحديث حالة الدفع')
+        )
+    );
 });

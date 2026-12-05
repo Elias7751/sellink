@@ -109,6 +109,11 @@ router.route('/orders')
     .get(requirePermission('orders.view'), getAllOrders);
 router.route('/orders/:id/status')
     .put(requirePermission('orders.manage'), updateOrderStatus);
+router.put(
+    '/orders/:id/verify-payment',
+    requirePermission('orders.manage'),
+    require('../orders/order.controller').verifyOrderPayment
+);
 
 // مسارات المشرفين (Admins)
 router.route('/admins')

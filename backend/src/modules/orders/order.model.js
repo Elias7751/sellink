@@ -86,6 +86,30 @@ const Order = sequelize.define('Order', {
         type: DataTypes.STRING(6),
         allowNull: true
     },
+    paymentMethodId: {
+        type: DataTypes.UUID,
+        allowNull: true
+    },
+    paymentMethodName: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    paymentStatus: {
+        type: DataTypes.ENUM('unpaid', 'pending_verification', 'verified', 'rejected'),
+        defaultValue: 'unpaid'
+    },
+    paymentReceiptUrl: {
+        type: DataTypes.TEXT('long'),
+        allowNull: true
+    },
+    paymentReference: {
+        type: DataTypes.STRING,
+        allowNull: true
+    },
+    paymentNote: {
+        type: DataTypes.TEXT,
+        allowNull: true
+    },
     statusHistory: {
         type: DataTypes.JSON, // [{ status: 'pending', date: '...' }, ...]
         defaultValue: []

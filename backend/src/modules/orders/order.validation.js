@@ -23,9 +23,34 @@ const createOrder = {
             'any.required': 'عنوان التوصيل مطلوب'
         }),
         paymentMethod: Joi.string().valid('cash_on_delivery', 'whatsapp_transfer', 'wallet', 'bank_transfer').optional(),
+        paymentMethodId: Joi.string().trim().allow(null, '').optional(),
+        paymentMethodName: Joi.string().trim().allow(null, '').optional(),
+        paymentReceiptUrl: Joi.string().trim().allow(null, '').optional(),
+        paymentReference: Joi.string().trim().allow(null, '').optional(),
         couponCode: Joi.string().trim().allow(null, '').optional(),
         notes: Joi.string().trim().allow(null, '').optional()
     }).unknown(true)
+};
+
+const updatePaymentReceipt = {
+    body: Joi.object().keys({
+        paymentMethodId: Joi.string().trim().allow(null, '').optional(),
+        paymentMethodName: Joi.string().trim().allow(null, '').optional(),
+        paymentReceiptUrl: Joi.string().trim().allow(null, '').optional(),
+        paymentReference: Joi.string().trim().allow(null, '').optional()
+    }).or('paymentReceiptUrl', 'paymentReference').messages({
+        'object.missing': 'يرجى إرفاق صورة الإيصال أو رقم العملية المرجعي'
+    })
+};
+
+const verifyPayment = {
+    body: Joi.object().keys({
+        paymentStatus: Joi.string().valid('verified', 'rejected', 'pending_verification', 'unpaid').required().messages({
+            'any.only': 'حالة تأكيد الدفع غير صالحة',
+            'any.required': 'حالة تأكيد الدفع مطلوبة'
+        }),
+        paymentNote: Joi.string().trim().allow(null, '').optional()
+    })
 };
 
 const updateOrderStatus = {
@@ -43,5 +68,7 @@ const updateOrderStatus = {
 module.exports = {
     addToCart,
     createOrder,
-    updateOrderStatus
+    updateOrderStatus,
+    updatePaymentReceipt,
+    verifyPayment
 };

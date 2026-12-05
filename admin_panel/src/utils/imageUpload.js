@@ -1,5 +1,22 @@
 import api from '../api/axios';
 
+export const resolveMediaUrl = (raw) => {
+    const val = (raw || '').toString().trim();
+    if (!val) return '';
+    if (val.startsWith('data:image') || val.startsWith('http://') || val.startsWith('https://')) {
+        return val;
+    }
+    if (val.startsWith('/')) {
+        try {
+            const origin = new URL(api.defaults.baseURL || window.location.origin).origin;
+            return `${origin}${val}`;
+        } catch {
+            return val;
+        }
+    }
+    return val;
+};
+
 export const compressImageFile = (file, maxSize = 1024, quality = 0.84) => {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
