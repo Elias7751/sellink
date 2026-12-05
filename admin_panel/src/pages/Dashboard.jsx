@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Users, ShoppingBag, Store, TrendingUp, Eye } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Users, ShoppingBag, Store, TrendingUp, Eye, Receipt, Clock, CalendarCheck, AlertTriangle } from 'lucide-react';
 import {
     AreaChart,
     Area,
@@ -12,6 +13,7 @@ import {
     Bar
 } from 'recharts';
 import api from '../api/axios';
+import { resolveMediaUrl } from '../utils/imageUpload';
 
 const StatCard = ({ title, value, icon: Icon, color, subtitle }) => (
     <div className="glass-card" style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
@@ -36,11 +38,20 @@ const StatCard = ({ title, value, icon: Icon, color, subtitle }) => (
 );
 
 const Dashboard = () => {
+    const navigate = useNavigate();
     const [stats, setStats] = useState({
         users: 0,
         stores: 0,
         products: 0,
         orders: 0
+    });
+    const [todayStats, setTodayStats] = useState({
+        todayOrders: 0,
+        todayRevenue: 0,
+        pendingReceiptsCount: 0,
+        pendingStoresCount: 0,
+        delayedOrdersCount: 0,
+        expiringSubscriptionsCount: 0
     });
     const [weeklyData, setWeeklyData] = useState([]);
     const [topProducts, setTopProducts] = useState([]);
@@ -57,6 +68,7 @@ const Dashboard = () => {
             const data = response.data.data;
             if (data) {
                 if (data.counts) setStats(data.counts);
+                if (data.todayStats) setTodayStats((prev) => ({ ...prev, ...data.todayStats }));
                 if (data.topProducts) setTopProducts(data.topProducts);
                 if (data.weeklyData && data.weeklyData.length > 0) {
                     setWeeklyData(data.weeklyData);
@@ -92,11 +104,57 @@ const Dashboard = () => {
             </div>
 
             {/* Quick Metrics */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px', marginBottom: '32px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '20px' }}>
                 <StatCard title="إجمالي العملاء والتجار" value={stats.users} icon={Users} color="#059669" subtitle="حسابات مسجلة" />
                 <StatCard title="إجمالي الطلبات (Leads)" value={stats.orders} icon={ShoppingBag} color="#3b82f6" subtitle="طلبات واردة" />
                 <StatCard title="المتاجر المسجلة" value={stats.stores} icon={Store} color="#8b5cf6" subtitle="متاجر نشطة ومراجعة" />
                 <StatCard title="إجمالي المنتجات" value={stats.products} icon={TrendingUp} color="#f59e0b" subtitle="منتجات في الكتالوج" />
+            </div>
+
+            {/* Live Today Operational Strip */}
+            <div className="glass-card" style={{ padding: '18px 20px', marginBottom: '28px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
+                    <h3 style={{ margin: 0, fontSize: '15.5px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <CalendarCheck size={18} color="var(--primary-color)" />
+                        مؤشرات اليوم المباشرة والمهام العاجلة
+                    </h3>
+                    <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>تحديث فوري لعمليات اليوم</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: '12px' }}>
+                    <button type="button" onClick={() => navigate('/orders')} style={{ textAlign: 'right', padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--surface-alt)', cursor: 'pointer', color: 'inherit' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>طلبات اليوم</div>
+                        <div style={{ fontSize: '20px', fontWeight: 800, color: '#3b82f6' }}>{todayStats.todayOrders}</div>
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>إيراد اليوم: {todayStats.todayRevenue} ريال</div>
+                    </button>
+
+                    <button type="button" onClick={() => navigate('/orders?paymentStatus=pending_verification')} style={{ textAlign: 'right', padding: '12px 14px', borderRadius: '10px', border: todayStats.pendingReceiptsCount > 0 ? '1px solid #f59e0b' : '1px solid var(--border-color)', background: todayStats.pendingReceiptsCount > 0 ? 'rgba(245, 158, 11, 0.08)' : 'var(--surface-alt)', cursor: 'pointer', color: 'inherit' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
+                            <Receipt size={14} color="#d97706" /> حوالات بانتظار المراجعة
+                        </div>
+                        <div style={{ fontSize: '20px', fontWeight: 800, color: todayStats.pendingReceiptsCount > 0 ? '#d97706' : 'var(--text-main)' }}>
+                            {todayStats.pendingReceiptsCount}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: '#d97706', fontWeight: 600 }}>اضغط لفتح طابور الحوالات ←</div>
+                    </button>
+
+                    <button type="button" onClick={() => navigate('/merchants')} style={{ textAlign: 'right', padding: '12px 14px', borderRadius: '10px', border: todayStats.delayedOrdersCount > 0 ? '1px solid #ef4444' : '1px solid var(--border-color)', background: todayStats.delayedOrdersCount > 0 ? 'rgba(239, 68, 68, 0.08)' : 'var(--surface-alt)', cursor: 'pointer', color: 'inherit' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
+                            <Clock size={14} color="#dc2626" /> طلبات متأخرة (+15 دقيقة)
+                        </div>
+                        <div style={{ fontSize: '20px', fontWeight: 800, color: todayStats.delayedOrdersCount > 0 ? '#dc2626' : 'var(--text-main)' }}>
+                            {todayStats.delayedOrdersCount}
+                        </div>
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>متاجر بانتظار الاعتماد: {todayStats.pendingStoresCount}</div>
+                    </button>
+
+                    <button type="button" onClick={() => navigate('/subscriptions')} style={{ textAlign: 'right', padding: '12px 14px', borderRadius: '10px', border: '1px solid var(--border-color)', background: 'var(--surface-alt)', cursor: 'pointer', color: 'inherit' }}>
+                        <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: '5px', marginBottom: '4px' }}>
+                            <AlertTriangle size={14} color="#8b5cf6" /> اشتراكات تنتهي قريباً
+                        </div>
+                        <div style={{ fontSize: '20px', fontWeight: 800, color: '#8b5cf6' }}>{todayStats.expiringSubscriptionsCount}</div>
+                        <div style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>خلال الـ 7 أيام القادمة</div>
+                    </button>
+                </div>
             </div>
 
             {/* Main Interactive Chart */}
@@ -216,7 +274,7 @@ const Dashboard = () => {
                                     flexShrink: 0
                                 }}>
                                     {product.images && product.images.length > 0 ? (
-                                        <img src={product.images[0]} alt={product.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                        <img src={resolveMediaUrl(product.images[0])} alt={product.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                     ) : (
                                         <TrendingUp size={24} color="var(--text-muted)" />
                                     )}

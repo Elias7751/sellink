@@ -17,10 +17,46 @@ const { clearCache } = require('../../middleware/cache');
 // @access  Private (Admin)
 exports.getDashboardStats = asyncHandler(async (req, res, next) => {
     const { Op } = require('sequelize');
-    const usersCount = await User.count({ where: { role: { [Op.ne]: 'admin' } } });
-    const storesCount = await Store.count();
-    const productsCount = await Product.count();
-    const ordersCount = await Order.count();
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000);
+    const now = new Date();
+    const inSevenDays = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    const StoreSubscription = require('../subscriptions/storeSubscription.model');
+
+    const [
+        usersCount,
+        storesCount,
+        productsCount,
+        ordersCount,
+        todayOrdersList,
+        pendingReceiptsCount,
+        pendingStoresCount,
+        delayedOrdersCount,
+        expiringSubscriptionsCount
+    ] = await Promise.all([
+        User.count({ where: { role: { [Op.ne]: 'admin' } } }),
+        Store.count(),
+        Product.count(),
+        Order.count(),
+        Order.findAll({
+            where: { created_at: { [Op.gte]: startOfToday } },
+            attributes: ['totalAmount', 'status']
+        }),
+        Order.count({ where: { paymentStatus: 'pending_verification' } }).catch(() => 0),
+        Store.count({ where: { status: 'pending' } }).catch(() => 0),
+        Order.count({ where: { status: 'pending', created_at: { [Op.lt]: fifteenMinsAgo } } }).catch(() => 0),
+        StoreSubscription.count({
+            where: { status: 'active', endDate: { [Op.between]: [now, inSevenDays] } }
+        }).catch(() => 0)
+    ]);
+
+    const todayOrders = todayOrdersList.length;
+    const todayRevenue = Math.round(
+        todayOrdersList
+            .filter((o) => o.status !== 'cancelled')
+            .reduce((sum, o) => sum + parseFloat(o.totalAmount || 0), 0)
+    );
 
     // إحصائيات إضافية (أكثر المنتجات مشاهدة)
     const topProducts = await Product.findAll({
@@ -69,6 +105,14 @@ exports.getDashboardStats = asyncHandler(async (req, res, next) => {
             stores: storesCount,
             products: productsCount,
             orders: ordersCount
+        },
+        todayStats: {
+            todayOrders,
+            todayRevenue,
+            pendingReceiptsCount,
+            pendingStoresCount,
+            delayedOrdersCount,
+            expiringSubscriptionsCount
         },
         topProducts,
         weeklyData
@@ -480,27 +524,61 @@ exports.toggleProductFeatured = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/admin/orders
 // @access  Private (Admin)
 exports.getAllOrders = asyncHandler(async (req, res, next) => {
-    const { page, limit } = req.query;
+    const { Op } = require('sequelize');
+    const { page, limit, paymentStatus, status, search, from, to } = req.query;
+
+    const whereClause = {};
+    if (paymentStatus && paymentStatus !== 'all') {
+        whereClause.paymentStatus = paymentStatus;
+    }
+    if (status && status !== 'all') {
+        whereClause.status = status;
+    }
+    if (from || to) {
+        whereClause.created_at = {};
+        if (from) whereClause.created_at[Op.gte] = new Date(`${from}T00:00:00.000Z`);
+        if (to) whereClause.created_at[Op.lte] = new Date(`${to}T23:59:59.999Z`);
+    }
+    if (search && String(search).trim()) {
+        const q = String(search).trim();
+        whereClause[Op.or] = [
+            { orderNumber: { [Op.like]: `%${q}%` } },
+            { paymentReference: { [Op.like]: `%${q}%` } },
+            { '$user.full_name$': { [Op.like]: `%${q}%` } },
+            { '$user.phone$': { [Op.like]: `%${q}%` } },
+            { '$store.name_ar$': { [Op.like]: `%${q}%` } }
+        ];
+    }
+
+    const pendingReceiptsCount = await Order.count({
+        where: { paymentStatus: 'pending_verification' }
+    }).catch(() => 0);
+
+    const include = [
+        { model: User, as: 'user', attributes: ['fullName', 'phone'] },
+        { model: Store, as: 'store', attributes: ['nameAr', 'nameEn'] }
+    ];
+
     if (page || limit) {
         const { limit: qLimit, offset } = getPagination(page, limit || 20);
         const data = await Order.findAndCountAll({
-            include: [
-                { model: User, as: 'user', attributes: ['fullName', 'phone'] },
-                { model: Store, as: 'store', attributes: ['nameAr', 'nameEn'] }
-            ],
+            where: whereClause,
+            include,
             order: [['created_at', 'DESC']],
             limit: qLimit,
             offset,
+            subQuery: false,
             distinct: true
         });
-        return res.status(200).json(new ApiResponse(200, getPagingData(data, page, qLimit), 'تم جلب الطلبات بنجاح'));
+        return res.status(200).json(new ApiResponse(200, {
+            ...getPagingData(data, page, qLimit),
+            pendingReceiptsCount
+        }, 'تم جلب الطلبات بنجاح'));
     }
 
     const orders = await Order.findAll({
-        include: [
-            { model: User, as: 'user', attributes: ['fullName', 'phone'] },
-            { model: Store, as: 'store', attributes: ['nameAr', 'nameEn'] }
-        ],
+        where: whereClause,
+        include,
         order: [['created_at', 'DESC']],
         limit: 100
     });
@@ -869,7 +947,19 @@ exports.deleteAdminAd = asyncHandler(async (req, res, next) => {
 // @access  Private (Admin)
 exports.clearSystemCache = asyncHandler(async (req, res, next) => {
     const { clearCache } = require('../../middleware/cache');
-    await clearCache('cache:*');
+    const target = (req.body?.target || req.query?.target || 'all').toString();
+    const patternMap = {
+        all: 'cache:*',
+        categories: 'cache:/api/v1/categories*',
+        stores: 'cache:/api/v1/stores*',
+        products: 'cache:/api/v1/products*',
+        cities: 'cache:/api/v1/cities*',
+        offers: 'cache:/api/v1/offers*',
+        ads: 'cache:/api/v1/ads*',
+        payments: 'cache:/api/v1/payment-methods*'
+    };
+    const pattern = patternMap[target] || patternMap.all;
+    await clearCache(pattern);
 
     const { logAction } = require('../auditLogs/auditLog.service');
     await logAction({
@@ -877,11 +967,11 @@ exports.clearSystemCache = asyncHandler(async (req, res, next) => {
         action: 'تفريغ الكاش',
         targetType: 'system',
         targetId: null,
-        details: 'تم تفريغ ذاكرة التخزين المؤقت (Redis) يدوياً من لوحة الإدارة',
+        details: `تم تفريغ ذاكرة التخزين المؤقت (Redis: ${target}) يدوياً من لوحة الإدارة`,
         req
     });
 
-    res.status(200).json(new ApiResponse(200, null, 'تم تفريغ الكاش بنجاح'));
+    res.status(200).json(new ApiResponse(200, { target, pattern }, `تم تفريغ كاش (${target}) بنجاح`));
 });
 
 // @desc    إبطال جميع جلسات المستخدم وإجباره على تسجيل الدخول (Force Logout)
@@ -1175,14 +1265,23 @@ exports.getAdminAlerts = asyncHandler(async (req, res, next) => {
     const PasswordResetRequest = require('../auth/passwordResetRequest.model');
     const fifteenMinsAgo = new Date(Date.now() - 15 * 60 * 1000);
 
-    const [pendingStoresCount, delayedOrdersCount, openTicketsCount, pendingResetsCount] = await Promise.all([
+    const [pendingStoresCount, delayedOrdersCount, openTicketsCount, pendingResetsCount, pendingReceiptsCount] = await Promise.all([
         Store.count({ where: { status: 'pending' } }),
         Order.count({ where: { status: 'pending', created_at: { [Op.lt]: fifteenMinsAgo } } }),
         Ticket.count({ where: { status: { [Op.in]: ['open', 'in_progress'] } } }).catch(() => 0),
-        PasswordResetRequest.count({ where: { status: 'pending' } }).catch(() => 0)
+        PasswordResetRequest.count({ where: { status: 'pending' } }).catch(() => 0),
+        Order.count({ where: { paymentStatus: 'pending_verification' } }).catch(() => 0)
     ]);
 
     const items = [];
+    if (pendingReceiptsCount > 0) {
+        items.push({
+            id: 'pending_receipts',
+            title: `${pendingReceiptsCount} إيصال تحويل بانتظار المراجعة`,
+            route: '/orders?paymentStatus=pending_verification',
+            severity: 'warning'
+        });
+    }
     if (pendingStoresCount > 0) {
         items.push({
             id: 'pending_stores',
@@ -1217,7 +1316,8 @@ exports.getAdminAlerts = asyncHandler(async (req, res, next) => {
     }
 
     res.status(200).json(new ApiResponse(200, {
-        totalAlerts: pendingStoresCount + delayedOrdersCount + openTicketsCount + pendingResetsCount,
+        totalAlerts: pendingReceiptsCount + pendingStoresCount + delayedOrdersCount + openTicketsCount + pendingResetsCount,
+        pendingReceiptsCount,
         pendingStoresCount,
         delayedOrdersCount,
         openTicketsCount,
@@ -1331,4 +1431,249 @@ exports.exportPlatformBackup = asyncHandler(async (req, res, next) => {
         },
         data: { stores, categories, cities, plans, settings }
     }, 'تم تصدير النسخة الاحتياطية بنجاح'));
+});
+
+// @desc    تقارير مفصلة حسب النطاق الزمني والمدينة ووسيلة الدفع
+// @route   GET /api/v1/admin/reports/overview
+// @access  Private (Admin)
+exports.getReportsOverview = asyncHandler(async (req, res, next) => {
+    const { Op } = require('sequelize');
+    const City = require('../cities/city.model');
+    const Category = require('../categories/category.model');
+
+    const { from, to, cityId, paymentMethod } = req.query;
+    const toDate = to ? new Date(`${to}T23:59:59.999Z`) : new Date();
+    const fromDate = from
+        ? new Date(`${from}T00:00:00.000Z`)
+        : new Date(Date.now() - 29 * 24 * 60 * 60 * 1000);
+
+    const whereClause = {
+        created_at: { [Op.between]: [fromDate, toDate] }
+    };
+    if (paymentMethod && paymentMethod !== 'all') {
+        whereClause.paymentMethod = paymentMethod;
+    }
+
+    const storeWhere = {};
+    if (cityId && cityId !== 'all') {
+        storeWhere.cityId = cityId;
+    }
+
+    const [orders, cities] = await Promise.all([
+        Order.findAll({
+            where: whereClause,
+            include: [
+                {
+                    model: Store,
+                    as: 'store',
+                    attributes: ['id', 'nameAr', 'cityId', 'categoryId', 'commissionRate'],
+                    ...(Object.keys(storeWhere).length > 0 ? { where: storeWhere, required: true } : {}),
+                    include: [
+                        { model: City, as: 'city', attributes: ['id', 'nameAr'] },
+                        { model: Category, as: 'category', attributes: ['id', 'nameAr'] }
+                    ]
+                },
+                { model: User, as: 'user', attributes: ['fullName', 'phone'] }
+            ],
+            order: [['created_at', 'DESC']],
+            limit: 5000
+        }),
+        City.findAll({ attributes: ['id', 'nameAr'], order: [['nameAr', 'ASC']] })
+    ]);
+
+    let grossSales = 0;
+    let electronicSales = 0;
+    let codSales = 0;
+    let verifiedReceiptsSales = 0;
+    let deliveredOrders = 0;
+    let cancelledOrders = 0;
+    let pendingReceiptsCount = 0;
+
+    const dailyMap = {};
+    const cityMap = {};
+    const categoryMap = {};
+    const paymentMap = {};
+    const storeMap = {};
+
+    for (const order of orders) {
+        const amount = parseFloat(order.totalAmount || 0);
+        const isCancelled = order.status === 'cancelled';
+        if (order.status === 'delivered') deliveredOrders += 1;
+        if (isCancelled) cancelledOrders += 1;
+        if (order.paymentStatus === 'pending_verification') pendingReceiptsCount += 1;
+
+        const createdDate = new Date(order.createdAt || order.created_at);
+        const dateKey = !Number.isNaN(createdDate.getTime())
+            ? createdDate.toISOString().slice(0, 10)
+            : 'unknown';
+
+        if (!dailyMap[dateKey]) {
+            dailyMap[dateKey] = { date: dateKey, orders: 0, sales: 0, electronicSales: 0, codSales: 0 };
+        }
+        dailyMap[dateKey].orders += 1;
+
+        if (!isCancelled) {
+            grossSales += amount;
+            dailyMap[dateKey].sales += amount;
+            if (order.paymentMethod === 'whatsapp_transfer') {
+                electronicSales += amount;
+                dailyMap[dateKey].electronicSales += amount;
+                if (order.paymentStatus === 'verified') {
+                    verifiedReceiptsSales += amount;
+                }
+            } else {
+                codSales += amount;
+                dailyMap[dateKey].codSales += amount;
+            }
+        }
+
+        const cId = order.store?.city?.id || order.store?.cityId || 'unspecified';
+        const cName = order.store?.city?.nameAr || 'غير محدد';
+        if (!cityMap[cId]) cityMap[cId] = { cityId: cId, cityName: cName, ordersCount: 0, revenue: 0 };
+        cityMap[cId].ordersCount += 1;
+        if (!isCancelled) cityMap[cId].revenue += amount;
+
+        const catId = order.store?.category?.id || order.store?.categoryId || 'unspecified';
+        const catName = order.store?.category?.nameAr || 'أخرى';
+        if (!categoryMap[catId]) categoryMap[catId] = { categoryId: catId, categoryName: catName, ordersCount: 0, revenue: 0 };
+        categoryMap[catId].ordersCount += 1;
+        if (!isCancelled) categoryMap[catId].revenue += amount;
+
+        const pmName = order.paymentMethodName
+            || (order.paymentMethod === 'whatsapp_transfer' ? 'تحويل إلكتروني / محفظة' : 'الدفع عند الاستلام');
+        if (!paymentMap[pmName]) paymentMap[pmName] = { methodName: pmName, ordersCount: 0, revenue: 0 };
+        paymentMap[pmName].ordersCount += 1;
+        if (!isCancelled) paymentMap[pmName].revenue += amount;
+
+        const sId = order.store?.id || order.storeId;
+        if (sId) {
+            const sName = order.store?.nameAr || 'متجر';
+            const rate = parseFloat(order.store?.commissionRate || 0);
+            if (!storeMap[sId]) {
+                storeMap[sId] = { storeId: sId, storeName: sName, ordersCount: 0, revenue: 0, commissionEstimated: 0 };
+            }
+            storeMap[sId].ordersCount += 1;
+            if (!isCancelled) {
+                storeMap[sId].revenue += amount;
+                storeMap[sId].commissionEstimated += (amount * rate) / 100;
+            }
+        }
+    }
+
+    const round = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const dailySeries = Object.values(dailyMap)
+        .sort((a, b) => a.date.localeCompare(b.date))
+        .map((d) => ({
+            ...d,
+            sales: round(d.sales),
+            electronicSales: round(d.electronicSales),
+            codSales: round(d.codSales)
+        }));
+
+    const byCity = Object.values(cityMap)
+        .map((c) => ({ ...c, revenue: round(c.revenue) }))
+        .sort((a, b) => b.revenue - a.revenue);
+
+    const byCategory = Object.values(categoryMap)
+        .map((c) => ({ ...c, revenue: round(c.revenue) }))
+        .sort((a, b) => b.revenue - a.revenue);
+
+    const byPaymentMethod = Object.values(paymentMap)
+        .map((p) => ({ ...p, revenue: round(p.revenue) }))
+        .sort((a, b) => b.revenue - a.revenue);
+
+    const topStores = Object.values(storeMap)
+        .map((s) => ({
+            ...s,
+            revenue: round(s.revenue),
+            commissionEstimated: round(s.commissionEstimated)
+        }))
+        .sort((a, b) => b.revenue - a.revenue)
+        .slice(0, 10);
+
+    const exportRows = orders.slice(0, 1000).map((o) => ({
+        orderNumber: o.orderNumber,
+        storeName: o.store?.nameAr || '-',
+        cityName: o.store?.city?.nameAr || '-',
+        customerName: o.user?.fullName || '-',
+        paymentMethod: o.paymentMethodName || o.paymentMethod,
+        paymentStatus: o.paymentStatus,
+        status: o.status,
+        totalAmount: o.totalAmount,
+        createdAt: o.createdAt || o.created_at
+    }));
+
+    res.status(200).json(new ApiResponse(200, {
+        range: { from: fromDate.toISOString().slice(0, 10), to: toDate.toISOString().slice(0, 10) },
+        cities,
+        summary: {
+            totalOrders: orders.length,
+            deliveredOrders,
+            cancelledOrders,
+            pendingReceiptsCount,
+            grossSales: round(grossSales),
+            electronicSales: round(electronicSales),
+            codSales: round(codSales),
+            verifiedReceiptsSales: round(verifiedReceiptsSales)
+        },
+        dailySeries,
+        byCity,
+        byCategory,
+        byPaymentMethod,
+        topStores,
+        exportRows
+    }, 'تم تجهيز التقارير المتقدمة بنجاح'));
+});
+
+// @desc    فحص حالة الخادم وقاعدة البيانات والكاش (System Health Monitor)
+// @route   GET /api/v1/admin/system/health
+// @access  Private (Admin)
+exports.getSystemHealth = asyncHandler(async (req, res, next) => {
+    const sequelize = require('../../config/database');
+    const redisClient = require('../../config/redis');
+    const { isCloudinaryConfigured } = require('../../utils/cloudinary');
+
+    let dbStatus = 'disconnected';
+    let dbLatencyMs = null;
+    try {
+        const t0 = Date.now();
+        await sequelize.authenticate();
+        dbLatencyMs = Date.now() - t0;
+        dbStatus = 'connected';
+    } catch (_) {
+        dbStatus = 'error';
+    }
+
+    let redisStatus = redisClient?.isOpen ? 'connected' : 'disconnected';
+    let cachedKeysCount = 0;
+    if (redisClient?.isOpen && typeof redisClient.scanIterator === 'function') {
+        try {
+            for await (const _key of redisClient.scanIterator({ MATCH: 'cache:*', COUNT: 200 })) {
+                cachedKeysCount += 1;
+                if (cachedKeysCount >= 5000) break;
+            }
+        } catch (_) {}
+    }
+
+    const mem = process.memoryUsage();
+    res.status(200).json(new ApiResponse(200, {
+        status: dbStatus === 'connected' ? 'healthy' : 'degraded',
+        environment: process.env.NODE_ENV || 'development',
+        nodeVersion: process.version,
+        uptimeSeconds: Math.floor(process.uptime()),
+        memoryRssMb: Math.round(mem.rss / (1024 * 1024)),
+        memoryHeapMb: Math.round(mem.heapUsed / (1024 * 1024)),
+        database: {
+            dialect: sequelize.getDialect(),
+            status: dbStatus,
+            latencyMs: dbLatencyMs
+        },
+        redis: {
+            status: redisStatus,
+            cachedKeysCount
+        },
+        storage: {
+            mode: isCloudinaryConfigured() ? 'cloudinary_webp' : 'local_disk'
+        }
+    }, 'تم فحص حالة النظام بنجاح'));
 });

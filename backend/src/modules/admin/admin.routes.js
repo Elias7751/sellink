@@ -36,7 +36,9 @@ const {
     toggleProductFeatured,
     getMerchants,
     clearSystemCache,
-    forceLogoutUser
+    forceLogoutUser,
+    getReportsOverview,
+    getSystemHealth
 } = require('./admin.controller');
 const { protect, authorize, requirePermission } = require('../../middleware/auth');
 const {
@@ -134,6 +136,8 @@ router.route('/ads/:id')
 
 // مسار تفريغ الكاش والتنبيهات والنسخ الاحتياطي
 router.post('/cache/clear', requirePermission('system.cache'), clearSystemCache);
+router.get('/system/health', requirePermission('dashboard.view'), getSystemHealth);
+router.get('/reports/overview', requirePermission('reports.view'), getReportsOverview);
 router.get('/alerts', requirePermission('dashboard.view'), getAdminAlerts);
 router.get('/backup/export', requirePermission('system.backup'), exportPlatformBackup);
 router.get('/password-resets', requirePermission('support.password_resets'), getPasswordResetRequests);

@@ -223,9 +223,23 @@ const Sidebar = ({ onLogout, theme, toggleTheme, isOpen, onClose, onOpenQuickSea
                         </NavLink>
                     )}
                     {can('orders.view') && (
-                        <NavLink to="/orders" className={linkClass}>
-                            <ShoppingBag size={18} />
-                            <span>الطلبات (Leads)</span>
+                        <NavLink to="/orders" className={linkClass} style={{ justifyContent: 'space-between' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px' }}>
+                                <ShoppingBag size={18} />
+                                <span>الطلبات والحوالات</span>
+                            </span>
+                            {alerts.pendingReceiptsCount > 0 && (
+                                <span style={{
+                                    background: '#d97706',
+                                    color: '#fff',
+                                    borderRadius: '999px',
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    padding: '1px 7px'
+                                }}>
+                                    {alerts.pendingReceiptsCount}
+                                </span>
+                            )}
                         </NavLink>
                     )}
                     {can('customers.view') && (

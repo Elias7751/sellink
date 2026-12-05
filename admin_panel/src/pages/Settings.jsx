@@ -9,7 +9,11 @@ import {
   Sliders,
   CheckCircle2,
   AlertCircle,
-  Download
+  Download,
+  Server,
+  Database,
+  Cpu,
+  HardDrive
 } from 'lucide-react';
 import api from '../api/axios';
 
@@ -39,12 +43,28 @@ const Settings = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [clearingCache, setClearingCache] = useState(false);
+  const [clearingTarget, setClearingTarget] = useState(null);
   const [exportingBackup, setExportingBackup] = useState(false);
+  const [systemHealth, setSystemHealth] = useState(null);
+  const [loadingHealth, setLoadingHealth] = useState(false);
   const [feedback, setFeedback] = useState(null); // { type: 'success' | 'error', text: string }
 
   useEffect(() => {
     fetchSettings();
+    fetchSystemHealth();
   }, []);
+
+  const fetchSystemHealth = async () => {
+    setLoadingHealth(true);
+    try {
+      const res = await api.get('/admin/system/health');
+      if (res.data?.data) setSystemHealth(res.data.data);
+    } catch {
+      // Optional health panel
+    } finally {
+      setLoadingHealth(false);
+    }
+  };
 
   const showFeedback = (type, text) => {
     setFeedback({ type, text });
@@ -85,16 +105,19 @@ const Settings = () => {
     }
   };
 
-  const handleClearCache = async () => {
+  const handleClearCache = async (target = 'all') => {
     setClearingCache(true);
+    setClearingTarget(target);
     try {
-      await api.post('/admin/cache/clear');
-      showFeedback('success', 'تم تفريغ ذاكرة التخزين المؤقت (Redis) بنجاح.');
+      await api.post('/admin/cache/clear', { target });
+      showFeedback('success', `تم تفريغ ذاكرة التخزين المؤقت (${target}) بنجاح.`);
+      fetchSystemHealth();
     } catch (error) {
       console.error('Error clearing cache:', error);
       showFeedback('error', 'تعذر تفريغ الكاش حالياً.');
     } finally {
       setClearingCache(false);
+      setClearingTarget(null);
     }
   };
 
@@ -143,11 +166,11 @@ const Settings = () => {
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={handleClearCache}
+            onClick={() => handleClearCache('all')}
             disabled={clearingCache}
           >
             <RefreshCw size={16} />
-            {clearingCache ? 'جاري التفريغ...' : 'تفريغ الكاش (Redis)'}
+            {clearingCache && clearingTarget === 'all' ? 'جاري التفريغ...' : 'تفريغ الكاش (Redis)'}
           </button>
           <button
             type="button"
@@ -339,6 +362,97 @@ const Settings = () => {
               rows="2"
             />
           </div>
+        </div>
+
+        {/* مراقبة صحة الخادم وإدارة الكاش الانتقائي */}
+        <div className="glass-card" style={{ gridColumn: '1 / -1' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+            <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px', fontSize: '17px' }}>
+              <Server size={19} color="var(--primary-color)" />
+              مراقبة صحة الخادم والكاش (System Health)
+            </h2>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={fetchSystemHealth}
+              disabled={loadingHealth}
+              style={{ padding: '6px 12px', fontSize: '12.5px' }}
+            >
+              <RefreshCw size={14} />
+              {loadingHealth ? 'جاري الفحص...' : 'تحديث الحالة'}
+            </button>
+          </div>
+
+          {systemHealth ? (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '18px' }}>
+                <div style={{ padding: '12px', borderRadius: '10px', background: 'var(--surface-alt)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <Database size={14} color="#059669" /> قاعدة البيانات ({systemHealth.database?.dialect})
+                  </div>
+                  <div style={{ fontWeight: 700, color: systemHealth.database?.status === 'connected' ? '#059669' : '#dc2626' }}>
+                    {systemHealth.database?.status === 'connected' ? 'متصلة بنجاح' : 'غير متصلة'}
+                    {systemHealth.database?.latencyMs != null ? ` (${systemHealth.database.latencyMs}ms)` : ''}
+                  </div>
+                </div>
+
+                <div style={{ padding: '12px', borderRadius: '10px', background: 'var(--surface-alt)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <RefreshCw size={14} color="#3b82f6" /> كاش Redis
+                  </div>
+                  <div style={{ fontWeight: 700, color: systemHealth.redis?.status === 'connected' ? '#059669' : '#d97706' }}>
+                    {systemHealth.redis?.status === 'connected' ? `متصل • ${systemHealth.redis.cachedKeysCount} مفتاح مخزن` : 'غير متصل (وضع مباشر)'}
+                  </div>
+                </div>
+
+                <div style={{ padding: '12px', borderRadius: '10px', background: 'var(--surface-alt)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <Cpu size={14} color="#8b5cf6" /> استهلاك الذاكرة والتشغيل
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: '13.5px' }}>
+                    {systemHealth.memoryRssMb} MB • تشغيل {Math.floor((systemHealth.uptimeSeconds || 0) / 60)} دقيقة
+                  </div>
+                </div>
+
+                <div style={{ padding: '12px', borderRadius: '10px', background: 'var(--surface-alt)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+                    <HardDrive size={14} color="#059669" /> تخزين الصور
+                  </div>
+                  <div style={{ fontWeight: 700, fontSize: '13.5px' }}>
+                    {systemHealth.storage?.mode === 'cloudinary_webp' ? 'Cloudinary WebP السحابي' : 'تخزين محلي (/uploads)'}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: '13px', fontWeight: 700, marginBottom: '8px' }}>تفريغ انتقائي للكاش حسب القسم:</div>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {[
+                    { key: 'categories', label: 'الأقسام' },
+                    { key: 'stores', label: 'المتاجر' },
+                    { key: 'products', label: 'المنتجات' },
+                    { key: 'cities', label: 'المدن' },
+                    { key: 'offers', label: 'العروض' },
+                    { key: 'ads', label: 'الإعلانات' },
+                    { key: 'payments', label: 'وسائل الدفع' }
+                  ].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      disabled={clearingCache}
+                      onClick={() => handleClearCache(item.key)}
+                      className="btn btn-secondary"
+                      style={{ padding: '6px 12px', fontSize: '12.5px' }}
+                    >
+                      {clearingCache && clearingTarget === item.key ? 'جاري...' : `مسح كاش ${item.label}`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>جاري تحميل مؤشرات الخادم...</div>
+          )}
         </div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Search, Eye, CheckCircle, XCircle, Receipt, X } from 'lucide-react';
 import api from '../api/axios';
 import Pagination from '../components/Pagination';
@@ -13,10 +14,13 @@ const PAYMENT_STATUS_META = {
 };
 
 const Orders = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState('all');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState(() => searchParams.get('paymentStatus') || 'all');
+  const [pendingReceiptsCount, setPendingReceiptsCount] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
@@ -34,11 +38,32 @@ const Orders = () => {
     action: null
   });
 
+  useEffect(() => {
+    const paramStatus = searchParams.get('paymentStatus');
+    if (paramStatus && paramStatus !== paymentFilter) {
+      setPaymentFilter(paramStatus);
+      setCurrentPage(1);
+    }
+  }, [searchParams, paymentFilter]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+      setCurrentPage(1);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
   const fetchOrders = useCallback(async (page = currentPage) => {
     try {
       setLoading(true);
       const response = await api.get('/admin/orders', {
-        params: { page, limit: 10 }
+        params: {
+          page,
+          limit: 10,
+          paymentStatus: paymentFilter,
+          ...(debouncedSearch ? { search: debouncedSearch } : {})
+        }
       });
       const data = response.data.data;
 
@@ -47,6 +72,9 @@ const Orders = () => {
         setTotalPages(data.totalPages || 1);
         setTotalItems(data.totalItems || 0);
         setCurrentPage(data.currentPage || page);
+        if (typeof data.pendingReceiptsCount === 'number') {
+          setPendingReceiptsCount(data.pendingReceiptsCount);
+        }
       } else {
         setOrders(Array.isArray(data) ? data : []);
         setTotalPages(1);
@@ -57,7 +85,18 @@ const Orders = () => {
     } finally {
       setLoading(false);
     }
-  }, [currentPage]);
+  }, [currentPage, paymentFilter, debouncedSearch]);
+
+  const handlePaymentTabChange = (nextStatus) => {
+    setPaymentFilter(nextStatus);
+    setCurrentPage(1);
+    if (nextStatus === 'all') {
+      searchParams.delete('paymentStatus');
+    } else {
+      searchParams.set('paymentStatus', nextStatus);
+    }
+    setSearchParams(searchParams, { replace: true });
+  };
 
   useEffect(() => {
     fetchOrders(currentPage);
@@ -145,23 +184,48 @@ const Orders = () => {
     return <span className={meta.className}>{meta.label}</span>;
   };
 
-  const filteredOrders = orders.filter((o) => {
-    if (paymentFilter !== 'all' && (o.paymentStatus || 'unpaid') !== paymentFilter) {
-      return false;
-    }
-    if (!searchQuery) return true;
-    const orderNum = o.orderNumber?.toLowerCase() || '';
-    const user = o.user?.fullName?.toLowerCase() || '';
-    const store = o.store?.nameAr?.toLowerCase() || '';
-    const ref = o.paymentReference?.toLowerCase() || '';
-    const q = searchQuery.toLowerCase();
-    return orderNum.includes(q) || user.includes(q) || store.includes(q) || ref.includes(q);
-  });
+  const filteredOrders = orders;
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-        <h1>إدارة الطلبات ومراجعة الإيصالات</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
+        <h1 style={{ margin: 0 }}>إدارة الطلبات ومراجعة الإيصالات</h1>
+      </div>
+
+      {/* Central Receipts Queue Tabs */}
+      <div style={{ display: 'flex', gap: '10px', marginBottom: '18px', flexWrap: 'wrap' }}>
+        {[
+          { key: 'all', label: 'جميع الطلبات' },
+          { key: 'pending_verification', label: 'طابور الحوالات المعلقة', badge: pendingReceiptsCount },
+          { key: 'verified', label: 'حوالات مؤكدة' },
+          { key: 'rejected', label: 'حوالات مرفوضة' },
+          { key: 'unpaid', label: 'استلام / بدون إيصال' }
+        ].map((tab) => {
+          const active = paymentFilter === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => handlePaymentTabChange(tab.key)}
+              className={`btn ${active ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 14px', fontSize: '13px' }}
+            >
+              <span>{tab.label}</span>
+              {typeof tab.badge === 'number' && tab.badge > 0 && (
+                <span style={{
+                  background: active ? '#fff' : '#d97706',
+                  color: active ? 'var(--primary-color)' : '#fff',
+                  borderRadius: '999px',
+                  padding: '1px 7px',
+                  fontSize: '11px',
+                  fontWeight: 800
+                }}>
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       <div className="glass-card">
