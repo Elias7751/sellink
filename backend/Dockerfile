@@ -4,7 +4,7 @@ WORKDIR /app
 
 # تثبيت حزم الإنتاج فقط لتصغير حجم الصورة وتسريع البناء
 COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN (npm ci --omit=dev --no-audit --no-fund || npm install --omit=dev --no-audit --no-fund) && npm cache clean --force
 
 # نسخ ملفات الباك إند فقط
 COPY .sequelizerc ./
